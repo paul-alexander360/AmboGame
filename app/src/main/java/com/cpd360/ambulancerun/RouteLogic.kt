@@ -14,10 +14,17 @@ fun fmt(s: Double): String {
 }
 
 // Grade a drive against its Target. A: up to 10% slower, B: up to 25%, C: up to 60%, F: slower than that.
+// On a short drive (Target under 1:30) C goes up to 100% slower, so F starts at twice the Target.
 fun rating(user: Double, target: Double): Int {
     val r = user / target
-    return if (r <= 1.10) 0 else if (r <= 1.25) 1 else if (r <= 1.6) 2 else 3
+    return if (r <= 1.10) 0 else if (r <= 1.25) 1 else if (r <= failAt(target)) 2 else 3
 }
+
+// Short drives: a Target under this many seconds gets the wider C band
+const val SHORT_TARGET = 90.0
+
+// How many times the Target a drive can take before it is an F (Too slow)
+fun failAt(target: Double): Double = if (target < SHORT_TARGET) 2.0 else 1.6
 
 // The Target is the fastest route's time plus this much (10%)
 const val TARGET_PAD = 1.10
@@ -490,7 +497,7 @@ class RouteState(val player: PlayerData) {
         var fail = ""
         if (accSeg >= 0) fail = "Accident with a " + accType
         else if (wrongHospital()) fail = "Wrong hospital"
-        else if (user > fast * 1.6) fail = "Too slow"
+        else if (user > fast * failAt(fast)) fail = "Too slow"
         val g = if (fail != "") 3 else grade
         val note = if (accSeg >= 0) "accident" else if (wrongHospital()) "wrong hospital"
             else fmt(user) + " (target " + fmt(fast) + ")"
