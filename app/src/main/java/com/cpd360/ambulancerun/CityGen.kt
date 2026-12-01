@@ -515,6 +515,18 @@ class CityData(val level: Int, val idx: Int, seed: Long) {
         return if (v.isEmpty()) 0.1 else v.average()
     }
 
+    // Traffic band for a road piece on the map: 0 Quiet (under 0.3), 1 Traffic (0.3 to 0.5),
+    // 2 Busy (0.55 to 0.8), 3 Packed (0.85 to 1.0). Halfway numbers go to the higher band.
+    fun segBand(a: Int, b: Int): Int {
+        val t = Math.round(segTraffic(a, b) * 100.0) / 100.0
+        return when {
+            t < 0.3 -> 0
+            t < 0.55 -> 1
+            t < 0.85 -> 2
+            else -> 3
+        }
+    }
+
     // Traffic multiplier for a road piece: 1x on the quietest blocks up to 3x on the busiest
     fun segMult(a: Int, b: Int): Double = 1.0 + 2.0 * ((segTraffic(a, b) - 0.1) / 0.9).coerceIn(0.0, 1.0)
 

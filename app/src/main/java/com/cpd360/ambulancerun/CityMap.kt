@@ -66,7 +66,11 @@ private val Road = Color(0xFF34373C)
 private val Asphalt = Color(0xFF3A3D42)
 private val Walk = Color(0xFF8C8A84)
 private val WalkEdge = Color(0xFFB5B1A6)
-private val Lane = Color(0xFFE8E2C8)
+// Centre line colour for each street traffic band: Quiet green, Traffic yellow, Busy amber, Packed red
+private val BandCol = listOf(Color(0xFF5FD36B), Color(0xFFE8C547), Color(0xFFFF9F1C), Color(0xFFFF3B30))
+// Cars queued on a street for each band
+private val BandCars = intArrayOf(0, 1, 2, 4)
+private val TailLight = Color(0xFFFF2A2A)
 private val Lamp = Color(0xFFFFD27A)
 private val houseRoofs = listOf(Color(0xFF7A4B3A), Color(0xFF5D5650), Color(0xFF8A6A4A), Color(0xFF545B63))
 private val towerRoofs = listOf(Color(0xFF5F6670), Color(0xFF6D6A63), Color(0xFF575E68))
@@ -425,6 +429,61 @@ private fun DrawScope.car(x: Float, y: Float, vert: Boolean, c: Color) {
     box(Color(0xFF1B2A3A), x + (if (vert) 0.8f else 3f), y + (if (vert) 3f else 0.8f), if (vert) 3f else 3.5f, if (vert) 3.5f else 3f, 0.4f, 0.75f)
 }
 
+// A car in traffic, centred on (x, y), driving along dx/dy (one of them is +1 or -1),
+// with red tail lights at the back
+private fun DrawScope.trafficCar(x: Float, y: Float, dx: Int, dy: Int, col: Color) {
+    val vert = dx == 0
+    val w = if (vert) 5f else 10f
+    val h = if (vert) 10f else 5f
+    box(Color(0xFF0A0B0D), x - w / 2f + 0.6f, y - h / 2f + 0.8f, w, h, 1.8f, 0.6f)
+    box(col, x - w / 2f, y - h / 2f, w, h, 1.8f)
+    box(Color(0xFF1B2A3A), x - (if (vert) 1.8f else 1.4f), y - (if (vert) 1.4f else 1.8f), if (vert) 3.6f else 2.8f, if (vert) 2.8f else 3.6f, 0.6f, 0.75f)
+    val bx = if (vert) x else x - dx * (w / 2f - 0.6f)
+    val by = if (vert) y - dy * (h / 2f - 0.6f) else y
+    for (s in floatArrayOf(-1.6f, 1.6f)) {
+        val lx = if (vert) bx + s else bx
+        val ly = if (vert) by else by + s
+        drawCircle(Brush.radialGradient(listOf(TailLight.copy(alpha = 0.45f), TailLight.copy(alpha = 0f)), Offset(lx, ly), 3.2f), 3.2f, Offset(lx, ly))
+        drawCircle(TailLight, 0.75f, Offset(lx, ly))
+    }
+}
+
+// Cars queued on each street piece: none on Quiet streets, 1 for Traffic, 2 for Busy, and a queue
+// of 4 for Packed (with one more coming the other way on two-way streets). They drive in the
+// lane the arrows point along, bunched up toward the corner ahead.
+private fun DrawScope.drawTraffic(c: CityData) {
+    val n = c.n
+    val m = c.m
+    for (j in 0..n) for (b in 0 until n) {
+        val band = c.segBand(j * m + b, j * m + b + 1)
+        if (band == 0) continue
+        val a = 27f + 80f * b
+        val y = c.nodeY(j)
+        val dir = if (c.owH[j] == 2) -1 else 1
+        val ly = if (dir > 0) y + 4f else y - 4f
+        for (q in 0 until BandCars[band]) {
+            val v = hsh(j * 97 + b * 13 + q, band)
+            val x = if (dir > 0) a + 58f - q * 12.5f else a + 6f + q * 12.5f
+            trafficCar(x, ly, dir, 0, carCols[v % carCols.size])
+        }
+        if (band == 3 && c.owH[j] == 0) trafficCar(a + 6f, y - 4f, -1, 0, carCols[hsh(j, b + 5) % carCols.size])
+    }
+    for (i in 0..n) for (b in 0 until n) {
+        val band = c.segBand(b * m + i, (b + 1) * m + i)
+        if (band == 0) continue
+        val a = 28f + 80f * b
+        val x = c.nodeX(i)
+        val dir = if (c.owV[i] == 2) 1 else -1
+        val lx = if (dir < 0) x + 4f else x - 4f
+        for (q in 0 until BandCars[band]) {
+            val v = hsh(i * 89 + b * 11 + q, band + 7)
+            val y = if (dir < 0) a + 6f + q * 12.5f else a + 58f - q * 12.5f
+            trafficCar(lx, y, 0, dir, carCols[v % carCols.size])
+        }
+        if (band == 3 && c.owV[i] == 0) trafficCar(x - 4f, a + 58f, 0, 1, carCols[hsh(i + 3, b) % carCols.size])
+    }
+}
+
 private fun DrawScope.chev(x: Float, y: Float, deg: Float) = translate(x, y) {
     rotate(deg, Offset.Zero) {
         val p = Path()
@@ -500,12 +559,16 @@ private fun DrawScope.drawStatic(c: CityData, sc: Float) {
     for (j in 0..n) box(Road, 0f, c.nodeY(j) - 8f, c.w, 16f)
     for (i in 0..n) box(Road, c.nodeX(i) - 8f, 12f, 16f, c.h - 24f)
     val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
-    val yellow = Lane
     val pot = Color(0xFF1E2024)
+    val m = c.m
+    // Each street piece's centre line shows its own traffic band. One-way streets get a second,
+    // thin white line beside it so they still stand out.
     for (j in 0..n) for (b in 0 until n) {
         val a = 27f + 80f * b
         val y = c.nodeY(j)
-        drawLine(if (c.owH[j] != 0) Color.White else yellow, Offset(a, y), Offset(a + 64f, y), 1.4f, alpha = 0.7f, pathEffect = dash)
+        val col = BandCol[c.segBand(j * m + b, j * m + b + 1)]
+        drawLine(col, Offset(a, y), Offset(a + 64f, y), 1.8f, alpha = 0.85f, pathEffect = dash)
+        if (c.owH[j] != 0) drawLine(Color.White, Offset(a, y + 2.2f), Offset(a + 64f, y + 2.2f), 0.7f, alpha = 0.6f, pathEffect = dash)
         if (c.qH[j * n + b] == 2) {
             drawOval(pot, Offset(a + 16f, y - 6f), Size(9f, 4f), alpha = 0.55f)
             drawOval(pot, Offset(a + 38f, y + 3f), Size(9f, 4f), alpha = 0.55f)
@@ -514,7 +577,9 @@ private fun DrawScope.drawStatic(c: CityData, sc: Float) {
     for (i in 0..n) for (b in 0 until n) {
         val a = 28f + 80f * b
         val x = c.nodeX(i)
-        drawLine(if (c.owV[i] != 0) Color.White else yellow, Offset(x, a), Offset(x, a + 64f), 1.4f, alpha = 0.7f, pathEffect = dash)
+        val col = BandCol[c.segBand(b * m + i, (b + 1) * m + i)]
+        drawLine(col, Offset(x, a), Offset(x, a + 64f), 1.8f, alpha = 0.85f, pathEffect = dash)
+        if (c.owV[i] != 0) drawLine(Color.White, Offset(x + 2.2f, a), Offset(x + 2.2f, a + 64f), 0.7f, alpha = 0.6f, pathEffect = dash)
         if (c.qV[i * n + b] == 2) {
             drawOval(pot, Offset(x - 6f, a + 16f), Size(4f, 9f), alpha = 0.55f)
             drawOval(pot, Offset(x + 3f, a + 38f), Size(4f, 9f), alpha = 0.55f)
@@ -562,13 +627,20 @@ private fun DrawScope.drawStatic(c: CityData, sc: Float) {
         }
     }
     if (detail) {
-        // Cars parked along some curbs
+        // Cars parked along some curbs, only on Quiet streets so they don't look like traffic
         for (r in 0 until n) for (cc in 0 until n) {
             val v = hsh(r * 31 + 7, cc * 17 + 3)
             if (v % 3 == 0) continue
             val bx = 27f + 80f * cc
             val by = 28f + 80f * r
             val col = carCols[v % carCols.size]
+            val band = when (v % 4) {
+                0 -> c.segBand(r * m + cc, r * m + cc + 1)
+                1 -> c.segBand(r * m + cc + 1, (r + 1) * m + cc + 1)
+                2 -> c.segBand((r + 1) * m + cc, (r + 1) * m + cc + 1)
+                else -> c.segBand(r * m + cc, (r + 1) * m + cc)
+            }
+            if (band != 0) continue
             when (v % 4) {
                 0 -> car(bx + 10f + (v % 30), by - 6f, false, col)
                 1 -> car(bx + 66f, by + 10f + (v % 30), true, col)
@@ -595,6 +667,7 @@ private fun DrawScope.drawStatic(c: CityData, sc: Float) {
             }
         }
     }
+    drawTraffic(c)
     for (j in 0..n) for (i in 0..n) {
         val x = c.nodeX(i)
         val y = c.nodeY(j)
