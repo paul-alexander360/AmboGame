@@ -40,6 +40,8 @@ val treatNames = listOf(
     "Inhaler", "EpiPen", "Burn dressing", "Narcan", "Cooling", "Seizure care", "Warm blankets"
 )
 val treatLevels = intArrayOf(3, 4, 5, 6, 8, 3, 4, 5, 6, 6, 7, 8)
+// Symbols for the round treatment buttons (exam and treat in the back)
+val treatGlyphs = listOf("O₂", "G", "✚", "CPR", "⚡", "🌬", "Epi", "🧊", "Nar", "❄", "🛡", "🧣")
 // Short names for the round treatment buttons
 fun treatShort(k: Int): String = treatNames[k].substringBefore(" /")
 

@@ -215,7 +215,6 @@ private val houseWalls = listOf(
 )
 private val roofCols = listOf(Color(0xFFE2583E), Color(0xFF3F8EDC), Color(0xFF2BAF9A), Color(0xFF8E5BD0))
 private val awningCols = listOf(Color(0xFFE53935), Color(0xFF43A047), Color(0xFF1E88E5))
-private val treeCols = listOf(Color(0xFF43A047), Color(0xFF2E7D32), Color(0xFF66BB6A))
 private val shadowCol = Color(0x29283C5A)
 private val capCols = listOf(Color(0xFFE53935), Color(0xFF1E88E5), Color(0xFF43A047))
 private val carGlass = Color(0xFF3B5568)

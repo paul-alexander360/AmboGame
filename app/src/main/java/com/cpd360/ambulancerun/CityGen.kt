@@ -37,7 +37,6 @@ object Levels {
         intArrayOf(10, 10, 10, 10, 10)
     )
     val driver = doubleArrayOf(0.2, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.3)
-    val distraction = doubleArrayOf(0.0, 0.0, 0.1, 0.1, 0.1, 0.2, 0.2, 0.3)
     val hospitals: Array<Array<IntArray>> = arrayOf(
         arrayOf(intArrayOf(4), intArrayOf(4), intArrayOf(4), intArrayOf(4), intArrayOf(4, 1)),
         arrayOf(intArrayOf(4), intArrayOf(4, 3, 1), intArrayOf(4, 3, 1), intArrayOf(4, 2, 1), intArrayOf(4, 2, 3)),
@@ -61,12 +60,10 @@ class CityData(val level: Int, val idx: Int, seed: Long, private val forceRoad: 
     val w: Float = 80f * n + 38f
     val h: Float = 80f * n + 40f
     var drv: Double = 0.1
-    var heavy: Double = 0.0
     var cross: Double = 1.0
 
     // Standard medic for this level. Drive grades compare you to this driver's best route.
     val targetDrv: Double = Levels.driver[level - 1]
-    val distraction: Double = Levels.distraction[level - 1]
     val zone = IntArray(n * n)
     val dens = IntArray(n * n)
     val qH = IntArray(m * n)
@@ -495,7 +492,6 @@ class CityData(val level: Int, val idx: Int, seed: Long, private val forceRoad: 
         }
         val v = list.filterNotNull()
         var traffic = if (v.isEmpty()) 0.0 else v.average()
-        if (traffic > 0.5 && !std) traffic = maxOf(0.0, traffic - heavy)
         // The train gates add a wait of 6 seconds on every street that crosses the tracks
         return 30.0 * maxOf(0.2, ratingTbl[q] + traffic + (if (std) targetDrv else drv)) * evTime(a, b) +
             (if (isTrain(a, b)) 6.0 else 0.0)
@@ -559,10 +555,6 @@ class CityData(val level: Int, val idx: Int, seed: Long, private val forceRoad: 
     // so a normal run (both legs) adds up to about 5% in any city.
     fun segCrash(a: Int, b: Int): Double = 0.02 / m * segMult(a, b) * evRisk(a, b)
 
-    fun accidentChance(x: Double, z: Double, s: Double, l: Double): Double {
-        val c = 0.07 * (1.0 + x + distraction - (z + s + l))
-        return Math.round(maxOf(0.01, c) * 1000.0) / 1000.0
-    }
 
     private fun nodeTime(u: Int, std: Boolean = false): Double = (1.0 + (if (light[u]) 4.0 else 2.0)) * (if (std) 1.0 else cross)
 

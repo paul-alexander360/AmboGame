@@ -97,6 +97,8 @@ class RouteState(val player: PlayerData) {
     var worseAck by mutableStateOf(false)
     val worseWas = IntArray(5)
     var worseLeft by mutableIntStateOf(BACK_SECONDS)
+    // The treatment picked in the back, or -1 for none
+    var worsePick by mutableIntStateOf(-1)
     // True after a good drive to the hospital, until the handoff report is given
     var handoff by mutableStateOf(false)
     var gHand by mutableIntStateOf(-1)
@@ -110,6 +112,8 @@ class RouteState(val player: PlayerData) {
     private var awarded = false
     // True once a leg was driven with the Siren boost. The boost is used up when the next run starts.
     private var boostUsed = false
+    // True when this run drives with the Siren boost. Set when the first drive starts, so a boost bought mid-run waits for the next run.
+    private var boostRun = player.boost
     // True when the last finished run had no F and filled a dot
     var counted by mutableStateOf(false)
     var focusTick by mutableIntStateOf(0)
@@ -126,7 +130,6 @@ class RouteState(val player: PlayerData) {
         TestNext.road = -1
         TestNext.weather = -1
         c.drv = player.drive
-        c.heavy = player.heavyBonus
         c.cross = player.crossK
         return c
     }
@@ -134,7 +137,6 @@ class RouteState(val player: PlayerData) {
     // Call after upgrades so the current city uses the new values
     fun applyPlayer() {
         city.drv = player.drive
-        city.heavy = player.heavyBonus
         city.cross = player.crossK
         version++
     }
@@ -262,6 +264,7 @@ class RouteState(val player: PlayerData) {
             player.boost = false
             player.save()
         }
+        boostRun = player.boost
         val fc = testCalls.getOrNull(forcedCall)
         patient = Patient(level, Random(patientSeed), force = fc?.kind ?: -1, sub = fc?.sub ?: -1)
         victims = makeVictims()
@@ -300,6 +303,7 @@ class RouteState(val player: PlayerData) {
         worseOk = false
         worseAck = false
         worseLeft = BACK_SECONDS
+        worsePick = -1
         handoff = false
         gHand = -1
         nHand = ""
@@ -392,7 +396,7 @@ class RouteState(val player: PlayerData) {
     }
 
     // Your time on a route. The Siren boost makes it 15% faster.
-    fun userTime(p: List<Int>): Double = city.pathTime(p) * (if (player.boost) 1.0 - BOOST_SPEEDUP else 1.0)
+    fun userTime(p: List<Int>): Double = city.pathTime(p) * (if (boostRun) 1.0 - BOOST_SPEEDUP else 1.0)
 
     // A failed run can be redone with Hearts: same city, same call, same patient
     fun canRetry(): Boolean = runOver && !passed()
@@ -485,7 +489,7 @@ class RouteState(val player: PlayerData) {
     private fun finalizeLeg() {
         val user = userTime(path.toList())
         val fast = fastest()
-        if (player.boost) boostUsed = true
+        if (boostRun) boostUsed = true
         accSeg = -1
         accType = ""
         loop@ for (k in 1 until path.size) {
@@ -611,6 +615,8 @@ class RouteState(val player: PlayerData) {
         if (done) return
         if (path.isEmpty()) {
             if (starts().contains(n)) {
+                // The run starts with the first drive: a boost bought before this counts for it
+                if (stage == 0) boostRun = player.boost
                 path.add(n)
                 started = true
                 arrive(n)

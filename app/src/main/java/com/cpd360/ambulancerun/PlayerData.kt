@@ -102,7 +102,6 @@ class PlayerData(private val ctx: Context) {
     // Hearts-only paints bought (paint indexes)
     val paintsOwned = mutableStateListOf<Int>()
     var totalXp by mutableIntStateOf(0)
-    var heavy = 0
 
     // Where you are in the game: level 1 to 8, city 0 to 4, and runs with no F in this city
     var cityLevel = 1
@@ -167,7 +166,6 @@ class PlayerData(private val ctx: Context) {
     fun speedVsTarget(lvl: Int): Double = (1.5 + drive) / (1.5 + Levels.driver[lvl - 1]) - 1.0
 
     val crossK: Double get() = 1.0 - 0.06 * (ambUp[LIGHTS] + ambUp[SIREN])
-    val heavyBonus: Double get() = 0.1 * heavy
 
     // Crash risk multiplier from skills and upgrades. Never below 30% of the base.
     val riskMult: Double
@@ -253,7 +251,6 @@ class PlayerData(private val ctx: Context) {
             o.put("boost", boost)
             o.put("paintsOwned", JSONArray(paintsOwned.toList()))
             o.put("xp", totalXp)
-            o.put("heavy", heavy)
             o.put("cityLevel", cityLevel)
             o.put("cityIdx", cityIdx)
             o.put("goodRuns", goodRuns)
@@ -326,7 +323,6 @@ class PlayerData(private val ctx: Context) {
                 if (v >= FIRST_HEART_PAINT && v < AmbColors.size && !paintsOwned.contains(v)) paintsOwned.add(v)
             }
             totalXp = o.optInt("xp", 0)
-            heavy = o.optInt("heavy", 0)
             cityLevel = o.optInt("cityLevel", 1).coerceIn(1, MAX_LEVEL)
             cityIdx = o.optInt("cityIdx", 0).coerceIn(0, 4)
             goodRuns = o.optInt("goodRuns", 0).coerceIn(0, RUNS_PER_CITY)
