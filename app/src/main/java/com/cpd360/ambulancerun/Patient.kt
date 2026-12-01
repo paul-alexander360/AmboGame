@@ -46,7 +46,8 @@ fun treatShort(k: Int): String = treatNames[k].substringBefore(" /")
 // crash >= 0 makes a car crash patient for a call with more than one patient:
 // 2 is badly hurt (bleeding), 1 has a broken bone, 0 is only a little sore.
 // addr gives every patient on a crash call the same address.
-class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null) {
+// force picks the kind (Test tools), and sub picks the trauma type: 0 cut, 1 minor, 2 car crash, 3 fall.
+class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null, force: Int = -1, sub: Int = -1) {
     val kind: Int
     val female: Boolean = rnd.nextBoolean()
     val age: Int = 35 + rnd.nextInt(61)
@@ -96,6 +97,7 @@ class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null
         for ((k, lv) in newKindLevel) if (level >= lv) kinds.add(k)
         val newest = newestKind(level)
         kind = if (crash >= 0) TRAUMA
+            else if (force >= 0) force
             else if (level >= 2 && rnd.nextInt(100) < 35) (if (rnd.nextBoolean()) newest else newestNew(level, rnd) ?: newest)
             else kinds[rnd.nextInt(kinds.size)]
 
@@ -137,7 +139,7 @@ class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null
                     else -> { injury = 0; c = "I'm okay, my neck's just a bit sore." }
                 }
             } else {
-                when (rnd.nextInt(4)) {
+                when (if (sub >= 0) sub else rnd.nextInt(4)) {
                     0 -> { injury = 1; t = "Bad cut"; c = "I cut my arm and it won't stop bleeding!" }
                     1 -> { injury = 0; t = "Minor injury"; c = "I bumped my head. It's just sore." }
                     2 -> { injury = 1 + rnd.nextInt(2); t = "Car crash"; c = if (injury == 1) "I'm bleeding from the glass!" else "My leg! I think it's broken!" }

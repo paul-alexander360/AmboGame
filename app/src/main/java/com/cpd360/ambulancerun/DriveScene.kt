@@ -964,21 +964,46 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
         // roof: air conditioner, vents, star of life
         box(px(-1.9f, 0f), py(-1.9f, 0f), ax, ay, 0.5f, 0.62f, 2.95f, 3.3f, Color(0xFFCFD8DC), Color(0xFFB0BEC5), Color(0xFFE0E6EA))
         for (k in -2..2) line(px(-1.9f + k * 0.18f, -0.5f), py(-1.9f + k * 0.18f, -0.5f), 3.31f, px(-1.9f + k * 0.18f, 0.5f), py(-1.9f + k * 0.18f, 0.5f), 3.31f, Color(0x993C465A), 1.5f)
-        for (v in floatArrayOf(0.75f, -0.75f)) box(px(-0.3f, v), py(-0.3f, v), ax, ay, 0.18f, 0.18f, 2.95f, 3.08f, Color(0xFFB0BEC5), Color(0xFF90A4AE), Color(0xFF78909C))
-        val sx = px(-0.55f, 0f)
-        val sy = py(-0.55f, 0f)
-        for (i in 0..2) {
-            val ang = i * PI.toFloat() / 3f
-            val ux = ax * cos(ang) + bx * sin(ang)
-            val uy = ay * cos(ang) + by * sin(ang)
-            val vx = -uy
-            val vy = ux
-            poly(
-                listOf(
-                    floatArrayOf(sx + ux * 0.7f + vx * 0.2f, sy + uy * 0.7f + vy * 0.2f, 2.97f), floatArrayOf(sx + ux * 0.7f - vx * 0.2f, sy + uy * 0.7f - vy * 0.2f, 2.97f),
-                    floatArrayOf(sx - ux * 0.7f - vx * 0.2f, sy - uy * 0.7f - vy * 0.2f, 2.97f), floatArrayOf(sx - ux * 0.7f + vx * 0.2f, sy - uy * 0.7f + vy * 0.2f, 2.97f)
-                ), Color(0xFF1E88E5)
-            )
+        // two roof vents, clear of the star
+        for (v in floatArrayOf(0.85f, -0.85f)) box(px(0.45f, v), py(0.45f, v), ax, ay, 0.16f, 0.16f, 2.95f, 3.08f, Color(0xFFB0BEC5), Color(0xFF90A4AE), Color(0xFF78909C))
+        // Star of Life on the roof. It is drawn square to the screen (turned with the
+        // ambulance) so it keeps its true shape instead of being squashed by the low view.
+        val c0 = tc(px(-0.55f, 0f), py(-0.55f, 0f), 2.97f)
+        val c1 = tc(px(0.25f, 0f), py(0.25f, 0f), 2.97f)
+        if (c0[2] >= NEAR && c1[2] >= NEAR) {
+            val p0 = pr(c0)
+            val p1 = pr(c1)
+            val k = f / c0[2]
+            val up = atan2(p1.y - p0.y, p1.x - p0.x)
+            val blue = lerp(g(Color(0xFF1E6FD9)), Color(0xFF1E6FD9), 0.55f)
+            val white = lerp(g(Color(0xFFF4F4F8)), Color(0xFFF4F4F8), 0.55f)
+            fun bar(ang: Float, len: Float, wd: Float, col: Color) {
+                val ux = cos(up + ang)
+                val uy = sin(up + ang)
+                val path = Path()
+                path.moveTo(p0.x + (ux * len - uy * wd) * k, p0.y + (uy * len + ux * wd) * k)
+                path.lineTo(p0.x + (ux * len + uy * wd) * k, p0.y + (uy * len - ux * wd) * k)
+                path.lineTo(p0.x + (-ux * len + uy * wd) * k, p0.y + (-uy * len - ux * wd) * k)
+                path.lineTo(p0.x + (-ux * len - uy * wd) * k, p0.y + (-uy * len + ux * wd) * k)
+                path.close()
+                ds.drawPath(path, col)
+            }
+            val third = PI.toFloat() / 3f
+            for (i in 0..2) bar(i * third, 0.66f, 0.21f, white)
+            for (i in 0..2) bar(i * third, 0.6f, 0.16f, blue)
+            // staff and the snake winding round it
+            val ux = cos(up)
+            val uy = sin(up)
+            ds.drawLine(white, Offset(p0.x - ux * 0.48f * k, p0.y - uy * 0.48f * k), Offset(p0.x + ux * 0.48f * k, p0.y + uy * 0.48f * k), max(1f, 0.06f * k), StrokeCap.Round)
+            val snake = Path()
+            for (q in 0..12) {
+                val al = -0.4f + q * 0.07f
+                val ac = sin(q * 1.4f) * 0.08f
+                val x = p0.x + (ux * al - uy * ac) * k
+                val y = p0.y + (uy * al + ux * ac) * k
+                if (q == 0) snake.moveTo(x, y) else snake.lineTo(x, y)
+            }
+            ds.drawPath(snake, white, style = Stroke(max(1f, 0.035f * k), cap = StrokeCap.Round))
         }
         // light bar across the front of the box: red, white and blue segments
         box(px(0.95f, 0f), py(0.95f, 0f), ax, ay, 0.2f, 1.15f, 2.95f, 3.05f, Color(0xFF263238), Color(0xFF263238), Color(0xFF37474F))
@@ -1611,54 +1636,84 @@ private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destK
     }
     for (j in 0..n) streetPeds(true, j)
     for (i in 0..n) streetPeds(false, i)
-    // stop signs and traffic lights, the same as on the map
+    // stop signs and traffic lights, the same as on the map. Lights hang over the road
+    // from a mast arm, one arm for each street, and change red, yellow, green.
     val corners = listOf(floatArrayOf(-9f, -9f), floatArrayOf(9f, -9f), floatArrayOf(-9f, 9f), floatArrayOf(9f, 9f))
     for (j in 0..n) for (i in 0..n) {
         val lt = city.light[j * city.m + i]
-        for (o in corners) {
+        for ((ci, o) in corners.withIndex()) {
             val px0 = i * BL + o[0]
             val py0 = j * BL + o[1]
             val dd = hypot(px0 - cam.px, py0 - cam.py)
-            if (dd > 150f) continue
-            objs.add(Obj(dd) {
-                r.bill(px0, py0) { sx, sy, k ->
-                    val poleH = if (lt) 3.6f else 2.4f
-                    drawRect(g(Color(0xFF78909C)), Offset(sx - 0.06f * k, sy - poleH * k), Size(0.12f * k, poleH * k))
-                    if (lt) {
-                        drawRoundRect(g(Color(0xFF2B313A)), Offset(sx - 0.28f * k, sy - 5.1f * k), Size(0.56f * k, 1.6f * k), CornerRadius(0.1f * k, 0.1f * k))
-                        if (look.snow) drawRect(snowWhite, Offset(sx - 0.28f * k, sy - 5.16f * k), Size(0.56f * k, 0.1f * k))
-                        val red = floor(t / 3f).toInt() % 2 == 1
-                        drawCircle(if (red) Color(0xFFFF5252) else Color(0xFF3A1616), 0.16f * k, Offset(sx, sy - 4.8f * k))
-                        drawCircle(Color(0xFF3A3016), 0.16f * k, Offset(sx, sy - 4.3f * k))
-                        drawCircle(if (red) Color(0xFF12301F) else Color(0xFF69F0AE), 0.16f * k, Offset(sx, sy - 3.8f * k))
-                        if (red) glow(sx, sy - 4.8f * k, 1.1f * k, Color(0xFFFF5252), 0.5f)
-                        else glow(sx, sy - 3.8f * k, 1.1f * k, Color(0xFF69F0AE), 0.5f)
-                        // street name sign
-                        drawRect(g(Color(0xFF2E7D32)), Offset(sx - 0.7f * k, sy - 3.3f * k), Size(1.4f * k, 0.3f * k))
-                        drawRect(g(Color.White), Offset(sx - 0.55f * k, sy - 3.2f * k), Size(1.1f * k, 0.08f * k))
-                    } else {
-                        for (ring in 0..1) {
-                            val rad = if (ring == 0) 0.4f else 0.36f
-                            val oct = Path()
-                            for (q in 0..7) {
-                                val a = (22.5 + 45.0 * q) * PI / 180.0
-                                val xq = sx + (cos(a) * rad * k).toFloat()
-                                val yq = sy - 2.6f * k + (sin(a) * rad * k).toFloat()
-                                if (q == 0) oct.moveTo(xq, yq) else oct.lineTo(xq, yq)
-                            }
-                            oct.close()
-                            drawPath(oct, g(if (ring == 0) Color.White else Color(0xFFE53935)))
+            if (dd > 170f) continue
+            if (lt) {
+                // corners 0 and 3 reach across the up-down street, 1 and 2 across the side street
+                val acrossX = ci == 0 || ci == 3
+                val ex = if (acrossX) -o[0] / 9f else 0f
+                val ey = if (acrossX) 0f else -o[1] / 9f
+                // which street this arm controls, and its light now
+                val phase = ((t + (i * 7 + j * 3) % 5) % 8f)
+                val vertGo = phase < 4f
+                val go = if (acrossX) vertGo else !vertGo
+                val st = if (go) (if ((phase % 4f) > 3.2f) 1 else 2) else 0
+                val walk = !go
+                objs.add(Obj(dd - 0.5f) {
+                    val pole = Color(0xFF5B6773)
+                    // pole and the arm over the road
+                    r.line(px0, py0, 0f, px0, py0, 6f, pole, max(2f, 0.22f * r.f / max(1f, dd)))
+                    r.line(px0, py0, 5.7f, px0 + ex * 7.5f, py0 + ey * 7.5f, 5.7f, pole, max(1.5f, 0.14f * r.f / max(1f, dd)))
+                    for (u in floatArrayOf(3.4f, 6.6f)) {
+                        val hx = px0 + ex * u
+                        val hy = py0 + ey * u
+                        // from the drone, leave out a head that would hide our own ambulance
+                        if (drone) {
+                            val fw = (hx - cam.px) * cam.hx + (hy - cam.py) * cam.hy
+                            val side = (hx - cam.px) * cam.rx + (hy - cam.py) * cam.ry
+                            if (fw < DRONE_BACK + 3f && abs(side) < 3.5f) continue
                         }
-                        if (dd < 60f) {
-                            val ls = 0.56f * k / lab.stop.size.width
-                            translate(sx - lab.stop.size.width * ls / 2f, sy - 2.6f * k - lab.stop.size.height * ls / 2f) {
-                                scale(ls, Offset.Zero) { drawText(lab.stop) }
-                            }
-                        } else {
-                            drawRect(g(Color.White), Offset(sx - 0.24f * k, sy - 2.64f * k), Size(0.48f * k, 0.08f * k))
-                        }
+                        r.at(hx, hy, 4.75f) { s, k -> signalHead(s.x, s.y, k, st) }
                     }
+                    // a walk signal for people crossing, and a street name sign
+                    r.at(px0, py0, 2.7f) { s, k ->
+                        drawRoundRect(g(Color(0xFF2B313A)), Offset(s.x - 0.22f * k, s.y - 0.22f * k), Size(0.44f * k, 0.44f * k), CornerRadius(0.05f * k, 0.05f * k))
+                        val wc = if (walk) Color(0xFFFEFEFE) else Color(0xFFFF6A3D)
+                        drawRect(wc, Offset(s.x - 0.1f * k, s.y - 0.13f * k), Size(0.2f * k, 0.26f * k))
+                        glow(s.x, s.y, 0.7f * k, wc, 0.4f)
+                    }
+                    r.at(px0, py0, 6.2f) { s, k ->
+                        drawRect(g(Color(0xFF2E7D32)), Offset(s.x - 0.8f * k, s.y - 0.18f * k), Size(1.6f * k, 0.36f * k))
+                        drawRect(g(Color(0xFFE8F5E9)), Offset(s.x - 0.62f * k, s.y - 0.04f * k), Size(1.24f * k, 0.08f * k))
+                    }
+                })
+            } else objs.add(Obj(dd) {
+                r.bill(px0, py0) { sx, sy, k ->
+                    // stop signs are reflective, so they stay bright at night
+                    drawRect(g(Color(0xFF78909C)), Offset(sx - 0.06f * k, sy - 2.6f * k), Size(0.12f * k, 2.6f * k))
+                    val cy = sy - 3f * k
+                    for (ring in 0..1) {
+                        val rad = if (ring == 0) 0.55f else 0.49f
+                        val oct = Path()
+                        for (q in 0..7) {
+                            val a = (22.5 + 45.0 * q) * PI / 180.0
+                            val xq = sx + (cos(a) * rad * k).toFloat()
+                            val yq = cy + (sin(a) * rad * k).toFloat()
+                            if (q == 0) oct.moveTo(xq, yq) else oct.lineTo(xq, yq)
+                        }
+                        oct.close()
+                        drawPath(oct, if (ring == 0) Color(0xFFFEFEFE) else Color(0xFFF0262B))
+                    }
+                    if (dd < 60f) {
+                        val ls = 0.74f * k / lab.stop.size.width
+                        translate(sx - lab.stop.size.width * ls / 2f, cy - lab.stop.size.height * ls / 2f) {
+                            scale(ls, Offset.Zero) { drawText(lab.stop) }
+                        }
+                    } else {
+                        drawRect(Color(0xFFFEFEFE), Offset(sx - 0.32f * k, cy - 0.05f * k), Size(0.64f * k, 0.1f * k))
+                    }
+                    if (look.snow) drawRect(snowWhite, Offset(sx - 0.3f * k, cy - 0.58f * k), Size(0.6f * k, 0.08f * k))
                 }
+                // headlights catch the sign
+                r.glowAt(px0, py0, 3f, 1.3f, Color(0xFFFF5252), 0.18f)
             })
         }
     }
@@ -1902,6 +1957,20 @@ private fun DrawScope.streetThings(r: Renderer, city: CityData, cam: DriveCam, o
                 })
             }
         }
+    }
+}
+
+// A traffic signal: yellow backplate, three lamps; st 0 red, 1 yellow, 2 green
+private fun DrawScope.signalHead(x: Float, y: Float, k: Float, st: Int) {
+    drawRoundRect(g(Color(0xFFC9A227)), Offset(x - 0.42f * k, y - 1.12f * k), Size(0.84f * k, 2.24f * k), CornerRadius(0.12f * k, 0.12f * k))
+    drawRoundRect(Color(0xFF15181E), Offset(x - 0.32f * k, y - 1.02f * k), Size(0.64f * k, 2.04f * k), CornerRadius(0.1f * k, 0.1f * k))
+    val on = arrayOf(Color(0xFFFF5252), Color(0xFFFFEB3B), Color(0xFF69F0AE))
+    val off = arrayOf(Color(0xFF3A1616), Color(0xFF3A3016), Color(0xFF12301F))
+    for (q in 0..2) {
+        val cy = y + (q - 1) * 0.64f * k
+        val lit = q == st
+        drawCircle(if (lit) on[st] else off[q], 0.24f * k, Offset(x, cy))
+        if (lit) glow(x, cy, 1.4f * k, on[st], 0.6f)
     }
 }
 

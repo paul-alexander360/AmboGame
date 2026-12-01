@@ -53,7 +53,8 @@ object Levels {
     )
 }
 
-class CityData(val level: Int, val idx: Int, seed: Long) {
+// forceRoad and forceWeather come from the Test tools page: -1 random, -2 none, or an EV_ code
+class CityData(val level: Int, val idx: Int, seed: Long, private val forceRoad: Int = -1, private val forceWeather: Int = -1) {
     private val rnd = Random(seed)
     val n: Int = Levels.sizes[level - 1][idx]
     val m: Int = n + 1
@@ -166,28 +167,52 @@ class CityData(val level: Int, val idx: Int, seed: Long) {
     }
 
     private fun makeEvents() {
-        if (level < 2) return
-        val count = if (level >= 4 && rnd.nextInt(100) < 40) 2 else 1
-        val pool = mutableListOf(EV_STORM, EV_WORK, EV_TRAIN, EV_SCHOOL, EV_RUSH, EV_SNOW)
-        repeat(count) {
-            val e = pool.removeAt(rnd.nextInt(pool.size))
-            when (e) {
+        if (level >= 2) {
+            val count = if (level >= 4 && rnd.nextInt(100) < 40) 2 else 1
+            val pool = mutableListOf(EV_STORM, EV_WORK, EV_TRAIN, EV_SCHOOL, EV_RUSH, EV_SNOW)
+            repeat(count) {
+                val e = pool.removeAt(rnd.nextInt(pool.size))
                 // a city gets a storm or snow, never both
-                EV_STORM -> { storm = true; pool.remove(EV_SNOW) }
-                EV_SNOW -> { snow = true; pool.remove(EV_STORM) }
-                EV_WORK -> if (!pickWork()) return@repeat
-                EV_TRAIN -> trainRow = rnd.nextInt(n)
-                EV_SCHOOL -> {
-                    val homes = (0 until n * n).filter { zone[it] == 0 }
-                    schoolBlock = if (homes.isEmpty()) rnd.nextInt(n * n) else homes[rnd.nextInt(homes.size)]
-                }
-                else -> {
-                    rushRow = 1 + rnd.nextInt(n - 1)
-                    rushCol = 1 + rnd.nextInt(n - 1)
-                }
+                if (e == EV_STORM) pool.remove(EV_SNOW)
+                if (e == EV_SNOW) pool.remove(EV_STORM)
+                addEvent(e)
             }
-            events.add(e)
         }
+        // Test tools: swap in the chosen weather and road event, from any level
+        if (forceWeather != -1) {
+            events.removeAll { it == EV_STORM || it == EV_SNOW }
+            storm = false
+            snow = false
+            if (forceWeather >= 0) addEvent(forceWeather)
+        }
+        if (forceRoad != -1) {
+            events.removeAll { it != EV_STORM && it != EV_SNOW }
+            workA = -1
+            workB = -1
+            trainRow = -1
+            schoolBlock = -1
+            rushRow = -1
+            rushCol = -1
+            if (forceRoad >= 0) addEvent(forceRoad)
+        }
+    }
+
+    private fun addEvent(e: Int) {
+        when (e) {
+            EV_STORM -> storm = true
+            EV_SNOW -> snow = true
+            EV_WORK -> if (!pickWork()) return
+            EV_TRAIN -> trainRow = rnd.nextInt(n)
+            EV_SCHOOL -> {
+                val homes = (0 until n * n).filter { zone[it] == 0 }
+                schoolBlock = if (homes.isEmpty()) rnd.nextInt(n * n) else homes[rnd.nextInt(homes.size)]
+            }
+            else -> {
+                rushRow = 1 + rnd.nextInt(n - 1)
+                rushCol = 1 + rnd.nextInt(n - 1)
+            }
+        }
+        events.add(e)
     }
 
     // Close one road piece that isn't in front of the station, a hospital or the call,
@@ -513,6 +538,18 @@ class CityData(val level: Int, val idx: Int, seed: Long) {
         }
         val v = list.filterNotNull()
         return if (v.isEmpty()) 0.1 else v.average()
+    }
+
+    // Traffic band for a road piece on the map: 0 Quiet (under 0.3), 1 Traffic (0.3 to 0.5),
+    // 2 Busy (0.55 to 0.8), 3 Packed (0.85 to 1.0). Halfway numbers go to the higher band.
+    fun segBand(a: Int, b: Int): Int {
+        val t = Math.round(segTraffic(a, b) * 100.0) / 100.0
+        return when {
+            t < 0.3 -> 0
+            t < 0.55 -> 1
+            t < 0.85 -> 2
+            else -> 3
+        }
     }
 
     // Traffic multiplier for a road piece: 1x on the quietest blocks up to 3x on the busiest
