@@ -435,9 +435,13 @@ class RouteState(val player: PlayerData) {
         }
         val mt = p.missedTests()
         val mx = p.missedTreats()
-        gExam = minOf(3, mt.size + mx.size)
+        val wr = p.wrong.toList()
+        gExam = minOf(3, mt.size + mx.size + wr.size)
         val names = mt.map { testNames[it] } + mx.map { treatNames[it] }
-        nExam = if (names.isEmpty()) "nothing missed" else "missed: " + names.joinToString(", ")
+        val parts = ArrayList<String>()
+        if (names.isNotEmpty()) parts.add("missed: " + names.joinToString(", "))
+        if (wr.isNotEmpty()) parts.add("wrong: " + wr.joinToString(", ") { treatNames[it] })
+        nExam = if (parts.isEmpty()) "nothing missed" else parts.joinToString("; ")
         startHospital()
     }
 
@@ -461,7 +465,7 @@ class RouteState(val player: PlayerData) {
     private fun award() {
         if (awarded) return
         awarded = true
-        val c = xpFor(gTo) + xpFor(gExam) + xpFor(gHosp) + handBonus +
+        val c = xpFor(gTo) + xpFor(gTri) + xpFor(gExam) + xpFor(gHosp) + handBonus +
             (if (bonusTo) FAST_BONUS_XP else 0) + (if (bonusHosp) FAST_BONUS_XP else 0)
         earned = c
         val lvBefore = player.rank

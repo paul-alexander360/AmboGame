@@ -652,8 +652,8 @@ fun DrTip(key: String, level: Int, onDone: () -> Unit) {
             true, "I'm $DR_NAME. Let's look after your patient.",
             if (level <= 1) "Your patient tells you what's wrong. As you move up, I'll teach you **tests** that show what's wrong " +
                 "and **treatments** that help. When you're ready, tap **To hospital!**"
-            else "**Tests** show what's wrong. **Treatments** help. Read the numbers: red means trouble. " +
-                "When you're done, tap **To hospital!**",
+            else "**Tests** show what's wrong. **Treatments** help, but a treatment they don't need counts as a miss. " +
+                "Read the numbers: red means trouble. When you're done, tap **To hospital!**",
             "Start exam", onButton = onDone
         )
     } else if (key == "worse") {
