@@ -34,6 +34,8 @@ const val FAST_BONUS_XP = 10
 // Pedestrian and car accidents. Each road piece gets one small roll set by its traffic.
 // Set to false to turn them off.
 const val ACCIDENTS_ON = true
+// Crash odds on top of the city's base: 2x makes a normal run (both legs) about 10% before upgrades
+const val CRASH_ODDS = 2.0
 // Crash calls with more than one patient: from this level, this percent of calls
 const val CRASH_LEVEL = 5
 const val CRASH_CHANCE = 15
@@ -228,7 +230,7 @@ class RouteState(val player: PlayerData) {
     // Chance of an accident on the route drawn so far, after skills and upgrades
     fun routeRisk(): Double {
         var safe = 1.0
-        for (k in 1 until path.size) safe *= 1.0 - city.segCrash(path[k - 1], path[k]) * player.riskMult
+        for (k in 1 until path.size) safe *= 1.0 - city.segCrash(path[k - 1], path[k]) * player.riskMult * CRASH_ODDS
         return 1.0 - safe
     }
 
@@ -484,11 +486,18 @@ class RouteState(val player: PlayerData) {
         if (player.boost) boostUsed = true
         accSeg = -1
         accType = ""
+        // Test tools can force a crash halfway along this drive, or keep crashes off
+        val force = TestNext.crash
+        if (force >= 2 && path.size > 1) {
+            accSeg = maxOf(1, path.size / 2)
+            accType = if (force == 2) "pedestrian" else "car crash"
+            TestNext.crash = 0
+        }
         loop@ for (k in 1 until path.size) {
-            if (!ACCIDENTS_ON) break
+            if (!ACCIDENTS_ON || force != 0) break
             val a = path[k - 1]
             val b = path[k]
-            if (Random.nextDouble() < city.segCrash(a, b) * player.riskMult) {
+            if (Random.nextDouble() < city.segCrash(a, b) * player.riskMult * CRASH_ODDS) {
                 // Pedestrian or car crash, weighted by what this block is like
                 val pr = city.segRisk(a, b, true)
                 val cr = city.segRisk(a, b, false)

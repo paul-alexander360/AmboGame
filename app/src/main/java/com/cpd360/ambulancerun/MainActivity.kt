@@ -484,13 +484,13 @@ private fun DispatchButton(enabled: Boolean, waiting: Boolean, onClick: () -> Un
     }
 }
 
-// Crash risk of the route. Green under 2.5%, yellow under 5%, red above.
+// Crash risk of the route. Green under 5%, yellow under 10%, red above.
 @Composable
 private fun RiskPill(risk: Double, withWord: Boolean) {
     val pct = risk * 100.0
-    val bg = if (pct < 2.5) Color(0xFFCFEFB0) else if (pct < 5.0) Color(0xFFFFE08A) else Color(0xFFFFB3A8)
-    val dot = if (pct < 2.5) Color(0xFF4E9A22) else if (pct < 5.0) Color(0xFFD99A00) else RouteRed
-    val word = if (pct < 2.5) " · Quiet streets" else if (pct < 5.0) "" else " · Busy streets"
+    val bg = if (pct < 5.0) Color(0xFFCFEFB0) else if (pct < 10.0) Color(0xFFFFE08A) else Color(0xFFFFB3A8)
+    val dot = if (pct < 5.0) Color(0xFF4E9A22) else if (pct < 10.0) Color(0xFFD99A00) else RouteRed
+    val word = if (pct < 5.0) " · Quiet streets" else if (pct < 10.0) "" else " · Busy streets"
     Row(
         modifier = Modifier
             .background(bg, RoundedCornerShape(12.dp))
