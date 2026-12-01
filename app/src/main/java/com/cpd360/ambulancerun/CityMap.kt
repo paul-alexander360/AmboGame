@@ -67,7 +67,7 @@ private val Asphalt = Color(0xFF3A3D42)
 private val Walk = Color(0xFF8C8A84)
 private val WalkEdge = Color(0xFFB5B1A6)
 // Centre line colour for each street traffic band: Quiet green, Traffic yellow, Busy amber, Packed red
-private val BandCol = listOf(Color(0xFF5FD36B), Color(0xFFE8C547), Color(0xFFFF9F1C), Color(0xFFFF3B30))
+val BandCol = listOf(Color(0xFF5FD36B), Color(0xFFE8C547), Color(0xFFFF9F1C), Color(0xFFFF3B30))
 // Cars queued on a street for each band
 private val BandCars = intArrayOf(0, 1, 2, 4)
 private val TailLight = Color(0xFFFF2A2A)

@@ -140,6 +140,8 @@ fun HomeScreen(version: String, player: PlayerData) {
                 // On a crash call you first pick who rides with you
                 if (rs.needsTriage()) {
                     Triage(rs)
+                    // Dot explains crash calls the first time
+                    if (!player.seen("crash")) DotTip("crash", rs) { player.markSeen("crash") }
                     return
                 }
                 ExamScreen(rs.patient, rs.level, player) {
@@ -185,7 +187,11 @@ fun HomeScreen(version: String, player: PlayerData) {
                 chat = if (rs.stage == 1 && rs.accSeg < 0) rs.chat else emptyList(),
                 patient = rs.patient,
                 worse = rs.stage == 1 && rs.handoff && rs.worse >= 0 && !rs.worseAck,
-                back = { close -> BackCare(rs, true, onDone = close) },
+                // Dr. Ray explains it the first time, before the timer starts
+                back = { close ->
+                    if (!player.seen("worse")) DrTip("worse", rs.level) { player.markSeen("worse") }
+                    else BackCare(rs, true, onDone = close)
+                },
                 drone = player.droneView,
                 onView = {
                     player.droneView = it
@@ -355,7 +361,13 @@ fun HomeScreen(version: String, player: PlayerData) {
             }
         }
         if (rs.handoff && rs.driveShown) {
-            if (rs.worse >= 0 && !rs.worseAck) BackCare(rs, false) { } else Handoff(rs)
+            if (rs.worse >= 0 && !rs.worseAck) {
+                if (!player.seen("worse")) DrTip("worse", rs.level) { player.markSeen("worse") }
+                else BackCare(rs, false) { }
+            } else {
+                Handoff(rs)
+                if (!player.seen("handoff")) DrTip("handoff", rs.level) { player.markSeen("handoff") }
+            }
         }
         if (rs.runOver && rs.driveShown && rs.gTo >= 0) {
             GradeCard(rs, { rs.nextRun() }, { screen = 6 }) { screen = 8 }

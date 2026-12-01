@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -353,6 +355,8 @@ fun mapTip(rs: RouteState, p: PlayerData, guide: GuideState): String {
         // Dr. Ray's list for the next level, once per level (after the very first run on Level 1)
         if (rs.level < MAX_LEVEL && p.seen("intro") && !p.seen("start" + rs.level)) return "start" + rs.level
         if (rs.kitNeeded() && !p.seen("dr")) return "dr"
+        // Street colours, at the second call (the first call already has a lot to take in)
+        if (p.seen("intro") && !p.seen("traffic")) return "traffic"
         if ((rs.idx > 0 || rs.level > 1) && !p.seen("city") && p.seen("intro")) return "city"
         // Each kind of road event is explained once, the first time it shows up
         if (p.seen("intro")) for (e in rs.city.events) if (!p.seen("ev$e")) return "ev$e"
@@ -398,10 +402,94 @@ fun DotTip(key: String, rs: RouteState, onDone: () -> Unit) {
         )
         "grade" -> GuideCard(
             false, "Here's how you did!",
-            "You get a grade for each part: **drive to the call**, **patient exam**, **drive to the hospital** and your **handoff report**. " +
-                "A run with no F counts toward the 5 you need to clear the city.",
+            "Each drive has a **Target**: the fastest route plus 10%. Your drive grade shows how close you got:",
+            "Got it",
+            extra = { GradeBands() },
+            onButton = onDone
+        )
+        "traffic" -> GuideCard(
+            false, "Read the traffic.",
+            "Each street's colour shows its **traffic**. More cars mean a **slower drive**, so the shortest way isn't always the fastest.",
+            "Got it",
+            extra = { TrafficBands() },
+            onButton = onDone
+        )
+        "crash" -> GuideCard(
+            false, "A crash! More than one patient.",
+            "You can only take **one**. Unit 2 takes the rest. Look at each patient and take the **sickest**. " +
+                "The sickest gets an A, the one who could walk gets a C.",
             "Got it", onButton = onDone
         )
+    }
+}
+
+// Two columns of small rows, used by the grade and traffic tips
+@Composable
+private fun TwoByTwo(cell: @Composable (Int) -> Unit) {
+    Spacer(Modifier.height(10.dp))
+    for (r in 0..1) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (c in 0..1) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .background(Color(0x0FFFFFFF), RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) { cell(r * 2 + c) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoLines(top: String, bottom: String) {
+    Column {
+        Text(top, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(bottom, color = GlassMute, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private val bandGradeCols = listOf(Color(0xFF2FBF5F), Color(0xFF7CB342), Color(0xFFF5A623), Color(0xFFE53935))
+private val bandGradeText = listOf("Up to 10% over", "10 to 25% over", "25 to 60% over", "Over 60% over")
+private val trafficNames = listOf("Quiet", "Traffic", "Busy", "Packed")
+private val trafficNotes = listOf("No cars", "A few cars", "Slower", "Long queue")
+
+// A to F against the Target, and the Faster than Target stamp
+@Composable
+private fun GradeBands() {
+    TwoByTwo { i ->
+        Box(Modifier.size(26.dp).background(bandGradeCols[i], RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Text(gradeNames[i], color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(8.dp))
+        TwoLines(bandGradeText[i], "the Target")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .graphicsLayer { rotationZ = -6f }
+                .border(2.dp, Color(0xFF2FBF5F), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp)
+        ) {
+            Text(
+                "FASTER THAN\nTARGET\n+10 XP", color = Color(0xFF7CF29A), fontSize = 10.sp, lineHeight = 11.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("Beat the Target for a bonus stamp.", color = Color(0xFFCFD5E2), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// The four street colours on the map
+@Composable
+private fun TrafficBands() {
+    TwoByTwo { i ->
+        Box(Modifier.width(26.dp).height(8.dp).background(BandCol[i], RoundedCornerShape(4.dp)))
+        Spacer(Modifier.width(8.dp))
+        TwoLines(trafficNames[i], trafficNotes[i])
     }
 }
 
@@ -567,6 +655,20 @@ fun DrTip(key: String, level: Int, onDone: () -> Unit) {
             else "**Tests** show what's wrong. **Treatments** help. Read the numbers: red means trouble. " +
                 "When you're done, tap **To hospital!**",
             "Start exam", onButton = onDone
+        )
+    } else if (key == "worse") {
+        GuideCard(
+            true, "Patients can get worse on the way.",
+            "When **$PARTNER** calls you back, read what changed and pick the **right treatment** before the " +
+                "**$BACK_SECONDS-second** timer runs out. Miss it and your Patient grade drops one step.",
+            "Go to the back", onButton = onDone
+        )
+    } else if (key == "handoff") {
+        GuideCard(
+            true, "Time for your handoff.",
+            "Tell **Nurse Kim** what matters. Pick the **3 findings** that matter for this patient and skip the rest. " +
+                "Each right one earns **+$HANDOFF_BONUS credits**.",
+            "Got it", onButton = onDone
         )
     } else {
         val t = skillTip(level)
