@@ -110,8 +110,10 @@ fun rideChat(p: Patient, rnd: Random): List<ChatLine> {
 
 // Which way a patient can get worse on the way, given the treatments you own. -1 = they stay stable.
 // 0 oxygen falls, 1 blood sugar drops, 2 bleeding starts again, 4 heart races
-fun pickWorse(p: Patient, player: PlayerData, rnd: Random): Int {
-    if (p.kind == WELL || p.kind == ARREST || p.level < 3) return -1
+// mode 0 random, 1 never, 2 always (Test tools); way limits it to one treatment, or -1 for any.
+fun pickWorse(p: Patient, player: PlayerData, rnd: Random, mode: Int = 0, way: Int = -1): Int {
+    if (mode == 1 || p.kind == WELL || p.kind == ARREST) return -1
+    if (p.level < 3 && mode != 2) return -1
     val l = ArrayList<Int>()
     if (player.hasTreat(0) && (p.kind == RESP || p.kind == CARDIAC || p.kind == NEURO)) l.add(0)
     if (player.hasTreat(1) && p.kind == DIABETIC) l.add(1)
@@ -120,7 +122,9 @@ fun pickWorse(p: Patient, player: PlayerData, rnd: Random): Int {
     // The new patients get worse in their own way, and need their own treatment again
     val own = kindTreat[p.kind]
     if (own != null && player.hasTreat(own)) l.add(own)
-    if (l.isEmpty() || rnd.nextInt(100) >= 40) return -1
+    // way 5 means "their own way", the new patient's own treatment
+    if (way >= 0) l.retainAll { if (way == 5) it == own else it == way }
+    if (l.isEmpty() || (mode != 2 && rnd.nextInt(100) >= 40)) return -1
     return l[rnd.nextInt(l.size)]
 }
 

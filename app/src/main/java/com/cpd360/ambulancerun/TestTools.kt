@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +47,47 @@ import androidx.compose.ui.unit.sp
 
 // Highest character level the test page can set
 const val TEST_MAX_CHAR_LEVEL = 50
+
+// A call the Test tools page can force: a patient kind, and for trauma which type (-1 = random)
+class TestCall(val label: String, val kind: Int, val sub: Int = -1)
+
+// Not a patient kind: a car crash call with 2 or 3 people hurt
+const val CRASH_CALL = -2
+
+val testCalls = listOf(
+    TestCall("Crash call (2–3 hurt)", CRASH_CALL),
+    TestCall("Not feeling well", WELL),
+    TestCall("Chest pain", CARDIAC),
+    TestCall("Not breathing", ARREST),
+    TestCall("Trouble breathing", RESP),
+    TestCall("Feels weak", DIABETIC),
+    TestCall("Bad cut", TRAUMA, 0),
+    TestCall("Minor injury", TRAUMA, 1),
+    TestCall("Car crash", TRAUMA, 2),
+    TestCall("Fall", TRAUMA, 3),
+    TestCall("Dizzy", NEURO),
+    TestCall("Asthma attack", ASTHMA),
+    TestCall("Allergic reaction", ALLERGY),
+    TestCall("Burn", BURN),
+    TestCall("Overdose", OVERDOSE),
+    TestCall("Heat stroke", HEAT),
+    TestCall("Seizure", SEIZURE),
+    TestCall("Hypothermia", COLD)
+)
+
+// What the Test tools page wants for the next call or city. Each one goes back to random once it is used.
+object TestNext {
+    // index into testCalls, or -1 for random
+    var call by mutableIntStateOf(-1)
+    // road event: -1 random, -2 none, or EV_WORK, EV_TRAIN, EV_SCHOOL, EV_RUSH
+    var road by mutableIntStateOf(-1)
+    // weather: -1 random, -2 clear, EV_STORM or EV_SNOW
+    var weather by mutableIntStateOf(-1)
+    // patient gets worse: 0 random, 1 never, 2 always
+    var worse by mutableIntStateOf(0)
+    // how: -1 any, 0 oxygen, 1 sugar, 2 bleeding, 4 heart, 5 their own way (the new patients)
+    var worseWay by mutableIntStateOf(-1)
+}
 
 private val TestBg = Color(0xFF13161D)
 private val TestField = Color(0xFF0C0E13)
@@ -192,6 +235,36 @@ fun TestToolsScreen(player: PlayerData, rs: RouteState, onBack: () -> Unit) {
             TestNote("Level 1–$MAX_LEVEL, City 1–5, Runs 0–$RUNS_PER_CITY. Starts a new call there and gives you that level's tests, treatments and Compartment.")
         }
 
+        TestCard("NEXT CALL") {
+            Chips(listOf(-1 to "Random") + testCalls.mapIndexed { i, c -> i to c.label }, TestNext.call) { TestNext.call = it }
+            TestNote("Your next call is this patient, even if your level is too low for it. Starts with the next call, or tap Go in Jump to.")
+        }
+
+        TestCard("ROAD EVENT") {
+            Chips(
+                listOf(-1 to "Random", -2 to "None") + listOf(EV_WORK, EV_TRAIN, EV_SCHOOL, EV_RUSH).map { it to eventNames[it] },
+                TestNext.road
+            ) { TestNext.road = it }
+            TestNote("Puts this event in the next city you start, from any level. Tap Go in Jump to for a new city now.")
+        }
+
+        TestCard("PATIENT GETS WORSE") {
+            Chips(listOf(0 to "Random", 1 to "Never", 2 to "Always"), TestNext.worse) { TestNext.worse = it }
+            Spacer(Modifier.height(8.dp))
+            Text("How they get worse", color = Color(0xFFC3C6EE), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Chips(
+                listOf(-1 to "Any", 0 to "Oxygen falls", 1 to "Sugar drops", 2 to "Bleeding again", 4 to "Heart races", 5 to "Their own way"),
+                TestNext.worseWay
+            ) { TestNext.worseWay = it }
+            TestNote("Always: Sam calls you back on the way to the hospital on the next call. You need the matching treatment bought, and a patient it fits (pick one in Next call). \"Their own way\" is for the new patients, like Asthma or Burn.")
+        }
+
+        TestCard("WEATHER") {
+            Chips(listOf(-1 to "Random", -2 to "Clear", EV_STORM to "Storm", EV_SNOW to "Snow"), TestNext.weather) { TestNext.weather = it }
+            TestNote("Sets the weather in the next city you start. Tap Go in Jump to for a new city now.")
+        }
+
         TestCard("START OVER") {
             if (!confirmWipe) {
                 TestPill("Reset to a new character", TestRed, Modifier.fillMaxWidth(), 16) { confirmWipe = true }
@@ -273,5 +346,16 @@ private fun StepBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (enabled) Color.White else TestLabel, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// A row of choices that wraps; the picked one is green
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Chips(options: List<Pair<Int, String>>, picked: Int, onPick: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((v, label) in options) {
+            TestPill(label, if (v == picked) TestGo else TestBtnFill, fontSize = 13) { onPick(v) }
+        }
     }
 }

@@ -101,10 +101,14 @@ class RouteState(val player: PlayerData) {
     private var hospCycle = -1
     // The patient is made from a seed so a Hearts retry can bring back the same patient
     private var patientSeed = Random.nextLong()
+    // The call picked on the Test tools page (index into testCalls), kept for a Hearts retry, or -1
+    private var forcedCall = -1
     var patient by mutableStateOf(Patient(player.cityLevel, Random(patientSeed)))
 
     private fun makeCity(l: Int, i: Int): CityData {
-        val c = CityData(l, i, Random.nextLong())
+        val c = CityData(l, i, Random.nextLong(), TestNext.road, TestNext.weather)
+        TestNext.road = -1
+        TestNext.weather = -1
         c.drv = player.drive
         c.heavy = player.heavyBonus
         c.cross = player.crossK
@@ -232,13 +236,18 @@ class RouteState(val player: PlayerData) {
 
     private fun resetRun(samePatient: Boolean = false) {
         popup = null
-        if (!samePatient) patientSeed = Random.nextLong()
+        if (!samePatient) {
+            patientSeed = Random.nextLong()
+            forcedCall = TestNext.call
+            TestNext.call = -1
+        }
         if (boostUsed) {
             boostUsed = false
             player.boost = false
             player.save()
         }
-        patient = Patient(level, Random(patientSeed))
+        val fc = testCalls.getOrNull(forcedCall)
+        patient = Patient(level, Random(patientSeed), force = fc?.kind ?: -1, sub = fc?.sub ?: -1)
         victims = makeVictims()
         if (victims.isNotEmpty()) patient = victims[0]
         triaged = false
@@ -282,9 +291,11 @@ class RouteState(val player: PlayerData) {
     // From Level 5, some calls are car crashes with 2 or 3 people hurt. Built from the patient seed,
     // so a retry with Hearts brings back the same people.
     private fun makeVictims(): List<Patient> {
-        if (level < CRASH_LEVEL) return emptyList()
+        val fc = testCalls.getOrNull(forcedCall)
+        if (fc != null && fc.kind != CRASH_CALL) return emptyList()
+        if (fc == null && level < CRASH_LEVEL) return emptyList()
         val r = Random(patientSeed xor 0xC4A5)
-        if (r.nextInt(100) >= CRASH_CHANCE) return emptyList()
+        if (r.nextInt(100) >= CRASH_CHANCE && fc == null) return emptyList()
         val sev = (if (r.nextBoolean()) listOf(2, 1, 0) else listOf(2, 1)).shuffled(r)
         val first = Patient(level, Random(r.nextLong()), sev[0])
         return listOf(first) + sev.drop(1).map { Patient(level, Random(r.nextLong()), it, first.address) }
@@ -415,7 +426,9 @@ class RouteState(val player: PlayerData) {
     fun startHospital() {
         val rnd = Random(patientSeed xor 0x5EED)
         chat = rideChat(patient, rnd)
-        worse = pickWorse(patient, player, rnd)
+        worse = pickWorse(patient, player, rnd, TestNext.worse, TestNext.worseWay)
+        TestNext.worse = 0
+        TestNext.worseWay = -1
         stage = 1
         path.clear()
         fastPath.clear()
