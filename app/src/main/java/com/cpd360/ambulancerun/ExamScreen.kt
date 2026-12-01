@@ -291,7 +291,9 @@ fun patientLook(p: Patient): PatientLook {
         bandage = p.kind == TRAUMA || (p.kind == BURN && p.helped),
         eyes = if (p.skin >= 3) Color(0xFF2A1C14) else Color(0xFF4A3326)
     )
-    return PatientLook(look, p.shirt, p.pants, hand)
+    // Car crash patients are checked in their car. Everyone at one crash shares the same car colour.
+    val car = if (p.title == "Car crash") (p.address.hashCode() % 4 + 4) % 4 else -1
+    return PatientLook(look, p.shirt, p.pants, hand, car, !p.passenger)
 }
 
 @Composable

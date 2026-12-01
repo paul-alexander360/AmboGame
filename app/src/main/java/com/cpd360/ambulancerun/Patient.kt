@@ -68,6 +68,8 @@ class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null
     var stroke = false
     var heartAttack = false
     var injury = 0
+    // On a crash call: true for the passenger, who gets no steering wheel in the exam picture
+    var passenger = false
 
     var hrNote by mutableStateOf("")
     var oxNote by mutableStateOf("")
