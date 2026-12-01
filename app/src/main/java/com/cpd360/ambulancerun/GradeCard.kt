@@ -51,13 +51,20 @@ private val Marker = Color(0xFFC4161C)
 private val PassGreen = Color(0xFF2E9E2A)
 
 // Run grade card: a paper grade sheet on a wooden clipboard, tilted a little, with
-// hand-written grades. A PASS or FAIL stamp lands on it after 5 seconds.
+// hand-written grades. After 1 second a "Faster than Target" stamp lands on the drive to the call
+// (if earned), 1 second later on the drive to the hospital, and 3 seconds after that PASS or FAIL.
 @Composable
 // A failed run also offers a Hearts retry next to Next run. With too few Hearts the button opens the Hearts shop.
 fun GradeCard(rs: RouteState, onNext: () -> Unit, onKit: () -> Unit, onShop: () -> Unit) {
     var stamp by remember { mutableStateOf(false) }
+    var stampTo by remember { mutableStateOf(false) }
+    var stampHosp by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(5000)
+        delay(1000)
+        stampTo = true
+        delay(1000)
+        stampHosp = true
+        delay(3000)
         stamp = true
     }
     val pass = rs.passed()
@@ -100,11 +107,11 @@ fun GradeCard(rs: RouteState, onNext: () -> Unit, onKit: () -> Unit, onShop: () 
             ) {
                 Text("Ambulance Run", color = CardInk, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    "RUN GRADE · CITY " + (rs.idx + 1), color = Color(0xFF7A6E5E), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
+                    "RUN GRADE · LEVEL " + rs.level + " · CITY " + (rs.idx + 1), color = Color(0xFF7A6E5E), fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1
                 )
                 Spacer(Modifier.height(8.dp))
-                GradeRow("Drive to call", rs.nTo, rs.gTo)
+                GradeRow("Drive to call", rs.nTo, rs.gTo, rs.bonusTo && stampTo)
                 Line()
                 // Only on crash calls with more than one patient
                 if (rs.gTri >= 0) {
@@ -113,7 +120,7 @@ fun GradeCard(rs: RouteState, onNext: () -> Unit, onKit: () -> Unit, onShop: () 
                 }
                 GradeRow("Patient exam", rs.nExam, rs.gExam)
                 Line()
-                GradeRow("Drive to hospital", rs.nHosp, rs.gHosp)
+                GradeRow("Drive to hospital", rs.nHosp, rs.gHosp, rs.bonusHosp && stampHosp)
                 Line()
                 GradeRow("Handoff report", rs.nHand, rs.gHand)
             }
@@ -192,30 +199,61 @@ private fun Line() {
 }
 
 @Composable
-private fun GradeRow(label: String, note: String, grade: Int) {
-    Row(
+private fun GradeRow(label: String, note: String, grade: Int, bonus: Boolean = false) {
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, color = CardInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (note == "") " " else note, color = CardSoft, fontSize = 11.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    gradeName(grade),
+                    color = Marker,
+                    fontSize = if (grade < 0) 24.sp else 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Cursive,
+                    modifier = Modifier.rotate(-8f)
+                )
+            }
+        }
+        if (bonus) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 52.dp)
+            ) { BonusStamp() }
+        }
+    }
+}
+
+// Small square green stamp for a drive that beat its Target: "Faster than / Target / +10 XP".
+// It drops onto the card like the PASS stamp.
+@Composable
+private fun BonusStamp() {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val sc by animateFloatAsState(if (shown) 1f else 3f, tween(300), label = "bonus")
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .rotate(-8f)
+            .scale(sc)
+            .background(Color(0x40FFFFFF), RoundedCornerShape(8.dp))
+            .border(3.dp, PassGreen, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = CardInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(
-                if (note == "") " " else note, color = CardSoft, fontSize = 11.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-        }
-        Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) {
-            Text(
-                gradeName(grade),
-                color = Marker,
-                fontSize = if (grade < 0) 24.sp else 42.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Cursive,
-                modifier = Modifier.rotate(-8f)
-            )
-        }
+        Text("FASTER THAN", color = PassGreen, fontSize = 9.sp, fontWeight = FontWeight.Black, lineHeight = 11.sp, maxLines = 1)
+        Text("TARGET", color = PassGreen, fontSize = 9.sp, fontWeight = FontWeight.Black, lineHeight = 11.sp, maxLines = 1)
+        Text("+" + FAST_BONUS_XP + " XP", color = PassGreen, fontSize = 14.sp, fontWeight = FontWeight.Black, lineHeight = 16.sp, maxLines = 1)
     }
 }
 

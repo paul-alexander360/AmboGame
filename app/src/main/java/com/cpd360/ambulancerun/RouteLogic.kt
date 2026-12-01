@@ -13,10 +13,23 @@ fun fmt(s: Double): String {
     return "%d:%02d".format(t / 60, t % 60)
 }
 
-fun rating(user: Double, fast: Double): Int {
-    val r = user / fast
-    return if (r <= 1.05) 0 else if (r <= 1.25) 1 else if (r <= 1.6) 2 else 3
+// Grade a drive against its Target. A: up to 10% slower, B: up to 25%, C: up to 60%, F: slower than that.
+// On a short drive (Target under 1:30) C goes up to 100% slower, so F starts at twice the Target.
+fun rating(user: Double, target: Double): Int {
+    val r = user / target
+    return if (r <= 1.10) 0 else if (r <= 1.25) 1 else if (r <= failAt(target)) 2 else 3
 }
+
+// Short drives: a Target under this many seconds gets the wider C band
+const val SHORT_TARGET = 90.0
+
+// How many times the Target a drive can take before it is an F (Too slow)
+fun failAt(target: Double): Double = if (target < SHORT_TARGET) 2.0 else 1.6
+
+// The Target is the fastest route's time plus this much (10%)
+const val TARGET_PAD = 1.10
+// Extra XP for a drive that beats its Target
+const val FAST_BONUS_XP = 10
 
 // Pedestrian and car accidents. Each road piece gets one small roll set by its traffic.
 // Set to false to turn them off.
@@ -67,6 +80,9 @@ class RouteState(val player: PlayerData) {
     var gExam by mutableIntStateOf(-1)
     var gHosp by mutableIntStateOf(-1)
     var nTo by mutableStateOf("")
+    // True when that drive beat its Target: +10 XP and a stamp on the grade card
+    var bonusTo by mutableStateOf(false)
+    var bonusHosp by mutableStateOf(false)
     var nExam by mutableStateOf("")
     var nHosp by mutableStateOf("")
     // Ride to the hospital (Ride.kt): the chat in the back, a patient who may get worse on the way,
@@ -202,11 +218,11 @@ class RouteState(val player: PlayerData) {
         return l.toIntArray()
     }
 
-    // Target time: the standard medic's best route for this level
+    // Target time: the standard medic's best route for this level, plus 10%.
     // If avoiding wrong hospitals leaves no way through, fall back to the plain best route.
     fun fastest(): Double {
         val t = city.fastest(starts(), goals(), true, avoid())
-        return if (t < Double.MAX_VALUE) t else city.fastest(starts(), goals(), true)
+        return (if (t < Double.MAX_VALUE) t else city.fastest(starts(), goals(), true)) * TARGET_PAD
     }
 
     // Chance of an accident on the route drawn so far, after skills and upgrades
@@ -270,6 +286,8 @@ class RouteState(val player: PlayerData) {
         awarded = false
         counted = false
         gTo = -1
+        bonusTo = false
+        bonusHosp = false
         gExam = -1
         gHosp = -1
         nTo = ""
@@ -443,7 +461,8 @@ class RouteState(val player: PlayerData) {
     private fun award() {
         if (awarded) return
         awarded = true
-        val c = xpFor(gTo) + xpFor(gExam) + xpFor(gHosp) + handBonus
+        val c = xpFor(gTo) + xpFor(gExam) + xpFor(gHosp) + handBonus +
+            (if (bonusTo) FAST_BONUS_XP else 0) + (if (bonusHosp) FAST_BONUS_XP else 0)
         earned = c
         val lvBefore = player.rank
         player.credits += c
@@ -491,16 +510,19 @@ class RouteState(val player: PlayerData) {
         var fail = ""
         if (accSeg >= 0) fail = "Accident with a " + accType
         else if (wrongHospital()) fail = "Wrong hospital"
-        else if (user > fast * 1.6) fail = "Too slow"
+        else if (user > fast * failAt(fast)) fail = "Too slow"
         val g = if (fail != "") 3 else grade
         val note = if (accSeg >= 0) "accident" else if (wrongHospital()) "wrong hospital"
             else fmt(user) + " (target " + fmt(fast) + ")"
+        val beat = fail == "" && user < fast
         if (stage == 0) {
             gTo = g
             nTo = note
+            bonusTo = beat
         } else {
             gHosp = g
             nHosp = note
+            bonusHosp = beat
         }
         if (fail != "") {
             runOver = true
