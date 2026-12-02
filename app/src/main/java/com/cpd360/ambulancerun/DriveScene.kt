@@ -1071,7 +1071,7 @@ private fun clipRect(pts: List<FloatArray>, x0: Float, x1: Float, z0: Float, z1:
 private fun faces(a: FloatArray, b: FloatArray, cx: Float, cy: Float, dx: Float, dy: Float): Float =
     ((a[0] + b[0]) / 2f - cx) * dx + ((a[1] + b[1]) / 2f - cy) * dy
 
-private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destKey: Int, crashAt: FloatArray?, tr: Traffic, lab: Labels, drone: Boolean) {
+private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destKey: Int, crash: Int, tr: Traffic, lab: Labels, drone: Boolean) {
     val d = plan.distAt(t)
     // amb is where the ambulance is; cam is where we look from (the drone sits above and behind it)
     val amb = plan.camAt(d)
@@ -1716,17 +1716,141 @@ private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destK
             })
         }
     }
-    if (crashAt != null) {
-        val dd = hypot(crashAt[0] - cam.px, crashAt[1] - cam.py)
-        objs.add(Obj(dd) {
-            r.box(crashAt[0], crashAt[1], 0.7f, 0.7f, 2.2f, 0.95f, 0.3f, 1.1f, Color(0xFF616161), Color(0xFF424242), Color(0xFF757575))
-        })
-    }
+    if (crash != CRASH_NONE) crashScene(r, plan, t, crash, faceK, objs)
     // from the drone we see our own ambulance
     if (drone) objs.add(Obj(DRONE_BACK) { r.ambulance(amb.px, amb.py, amb.hx, amb.hy, t) })
     objs.sortByDescending { it.d }
     for (o in objs) o.fn()
     weather(r, cam, t, drone)
+}
+
+// What the ambulance hits on a crash drive
+const val CRASH_NONE = 0
+const val CRASH_PED = 1
+const val CRASH_CAR = 2
+
+// How far ahead of the stopped ambulance the crash is, and how long the lead-up takes
+private const val CRASH_AHEAD = 4.5f
+private const val CRASH_LEAD = 2.2f
+
+// The last seconds of a crash drive: a person on their phone steps out, or a car pulls out
+// across the lane. Once the ambulance stops, the person is down in the road, or the car is
+// spun sideways with steam, broken glass and hazard lights.
+private fun DrawScope.crashScene(r: Renderer, plan: DrivePlan, t: Float, crash: Int, faceK: Float, objs: ArrayList<Obj>) {
+    val u = t - plan.total
+    if (u < -CRASH_LEAD) return
+    val e = plan.camAt(plan.dist.last())
+    val hx = e.hx
+    val hy = e.hy
+    val rx = e.rx
+    val ry = e.ry
+    val cx = e.px + hx * CRASH_AHEAD
+    val cy = e.py + hy * CRASH_AHEAD
+    val cam = r.cam
+    // comes in from the curb on the right, reaching the lane as the ambulance stops
+    val side = if (u < 0f) 4.8f * (-u / CRASH_LEAD) else 0f
+    if (crash == CRASH_PED) {
+        val pl = PedLook(7, g(Color(0xFFFFB300)), g(Color(0xFFE0AC69)), g(Color(0xFF3E2723)), g(Color(0xFF3949AB)), true, false, false, false, Color.Black)
+        if (u < 0f) {
+            val x = cx + rx * side
+            val y = cy + ry * side
+            objs.add(Obj(hypot(x - cam.px, y - cam.py)) {
+                r.bill(x, y) { px, py, k ->
+                    person(px, py, k, pl, t, faceK)
+                    drawRect(Color(0xFF9FD3FF), Offset(px - 0.3f * k, py - 1.5f * k), Size(0.1f * k, 0.16f * k))
+                    glow(px - 0.25f * k, py - 1.5f * k, 0.7f * k, Color(0xFF9FD3FF), 0.35f)
+                }
+            })
+            return
+        }
+        // lying across the lane: legs, body, arms and head, with the bag and phone nearby
+        val dx = 0.45f * hx + 0.89f * rx
+        val dy = 0.45f * hy + 0.89f * ry
+        val bx = -dy
+        val by = dx
+        objs.add(Obj(hypot(cx - cam.px, cy - cam.py)) {
+            // box() shades its own colours for the night look, so these stay plain
+            val sh = Color(0xFFFFB300)
+            val pa = Color(0xFF3949AB)
+            r.box(cx - dx * 1.1f, cy - dy * 1.1f, dx, dy, 0.6f, 0.28f, 0f, 0.26f, pa, pa, pa)
+            r.box(cx - dx * 1.7f, cy - dy * 1.7f, dx, dy, 0.06f, 0.3f, 0f, 0.28f, Color(0xFF222222), Color(0xFF222222), Color(0xFF222222))
+            r.box(cx, cy, dx, dy, 0.52f, 0.35f, 0f, 0.34f, sh, sh, sh)
+            r.box(cx + dx * 0.15f + bx * 0.6f, cy + dy * 0.15f + by * 0.6f, dx + bx * 0.3f, dy + by * 0.3f, 0.43f, 0.12f, 0f, 0.2f, sh, sh, sh)
+            r.box(cx - dx * 0.07f - bx * 0.55f, cy - dy * 0.07f - by * 0.55f, dx, dy, 0.4f, 0.12f, 0f, 0.2f, sh, sh, sh)
+            r.bill(cx + dx * 0.8f, cy + dy * 0.8f) { px, py, k ->
+                drawCircle(pl.skin, 0.22f * k, Offset(px, py - 0.19f * k))
+                drawCircle(pl.hair, 0.19f * k, Offset(px, py - 0.25f * k))
+            }
+            val gx = cx + hx * 1.2f - rx * 1.3f
+            val gy = cy + hy * 1.2f - ry * 1.3f
+            r.box(gx, gy, 0.8f, 0.6f, 0.32f, 0.22f, 0f, 0.42f, Color(0xFF1565C0), Color(0xFF0D47A1), Color(0xFF1976D2))
+            val fx = cx - hx * 1f + rx * 1.6f
+            val fy = cy - hy * 1f + ry * 1.6f
+            r.box(fx, fy, hx, hy, 0.2f, 0.11f, 0f, 0.03f, Color(0xFF263238), Color(0xFF263238), Color(0xFF263238))
+            r.glowAt(fx, fy, 0.05f, 0.9f, Color(0xFF8FD3FF), 0.6f)
+        })
+        return
+    }
+    if (u < 0f) {
+        // the other car noses out across the lane, headlights in our face
+        val x = cx + rx * (side + 0.6f)
+        val y = cy + ry * (side + 0.6f)
+        objs.add(Obj(hypot(x - cam.px, y - cam.py)) {
+            r.car(x, y, -rx, -ry, Color(0xFFE53935), 0)
+            r.glowAt(x - rx * 2.5f + hx * 0.7f, y - ry * 2.5f + hy * 0.7f, 0.6f, 1.4f, Color(0xFFFFF6D8), 0.8f)
+            r.glowAt(x - rx * 2.5f - hx * 0.7f, y - ry * 2.5f - hy * 0.7f, 0.6f, 1.4f, Color(0xFFFFF6D8), 0.8f)
+        })
+        return
+    }
+    // after the hit: spun about 30 degrees, a dented door, steam, glass and blinking hazards
+    val ax = -rx * 0.87f + hx * 0.5f
+    val ay = -ry * 0.87f + hy * 0.5f
+    val bx = -ay
+    val by = ax
+    val blink = floor(t * 2.5f).toInt() % 2 == 0
+    objs.add(Obj(hypot(cx - cam.px, cy - cam.py)) {
+        r.car(cx, cy, ax, ay, Color(0xFFE53935), 0)
+        val dside = if ((cam.px - cx) * bx + (cam.py - cy) * by > 0f) 1.17f else -1.17f
+        r.box(cx + bx * dside, cy + by * dside, ax, ay, 0.75f, 0.06f, 0.3f, 1.0f, Color(0xFF5A0F0F), Color(0xFF5A0F0F), Color(0xFF5A0F0F))
+        for (i in 0 until 4) {
+            val al = if (i < 2) 2.4f else -2.4f
+            val ac = if (i % 2 == 0) 0.9f else -0.9f
+            val lx = cx + ax * al + bx * ac
+            val ly = cy + ay * al + by * ac
+            if (blink) r.glowAt(lx, ly, 0.75f, 1.1f, Color(0xFFFFA000), 0.9f)
+        }
+    })
+    // glass on the road between the ambulance and the car
+    objs.add(Obj(hypot(cx - cam.px, cy - cam.py) + 3f) {
+        for (i in 0 until 24) {
+            val a = hsh(i * 3 + 1) * 6.28f
+            val rd = 0.4f + hsh(i * 5 + 2) * 2.6f
+            val gx = cx - hx * 1.2f + cos(a) * rd
+            val gy = cy - hy * 1.2f + sin(a) * rd
+            val sz = 0.1f + 0.12f * hsh(i * 7)
+            val col = if (i % 4 == 0) Color(0xFFFF5252) else Color(0xFFBFE6FF)
+            r.poly(listOf(floatArrayOf(gx, gy, 0.02f), floatArrayOf(gx + sz, gy + sz * 0.3f, 0.02f), floatArrayOf(gx + sz * 0.4f, gy + sz, 0.02f)), col)
+        }
+    })
+    // steam from both hoods, drifting up
+    for (sp in 0..1) {
+        val sx = if (sp == 0) cx - rx * 1.6f else e.px + hx * 2.9f
+        val sy = if (sp == 0) cy - ry * 1.6f else e.py + hy * 2.9f
+        objs.add(Obj(hypot(sx - cam.px, sy - cam.py) - 1f) {
+            for (i in 0 until 5) {
+                val rise = (i * 0.45f + u * 0.5f) % 2.4f
+                r.at(sx + hx * 0.1f * i, sy + hy * 0.1f * i, 1.0f + rise) { s, k ->
+                    drawCircle(
+                        Brush.radialGradient(
+                            0f to Color(0x52DCE2F0), 1f to Color(0x00DCE2F0),
+                            center = s, radius = (0.45f + rise * 0.3f) * k
+                        ),
+                        (0.45f + rise * 0.3f) * k, s
+                    )
+                }
+            }
+        })
+    }
 }
 
 // how far behind the ambulance the drone flies
@@ -2370,6 +2494,7 @@ fun DriveScene(
     destKey: Int,
     crash: Boolean,
     sirenOn: Boolean,
+    crashPed: Boolean = false,
     chat: List<ChatLine> = emptyList(),
     patient: Patient? = null,
     worse: Boolean = false,
@@ -2380,9 +2505,7 @@ fun DriveScene(
 ) {
     look = lookFor(city)
     val plan = remember(city, nodes, start, end) { DrivePlan(city, nodes, start, end) }
-    val crashAt = remember(plan, crash) {
-        if (crash) floatArrayOf(DrivePlan.wx(end.x) + 4f, DrivePlan.wy(end.y) + 4f) else null
-    }
+    val crashKind = if (!crash) CRASH_NONE else if (crashPed) CRASH_PED else CRASH_CAR
     var t by remember { mutableFloatStateOf(0f) }
     val traffic = remember(plan) { Traffic(city.n) }
     val tm = rememberTextMeasurer()
@@ -2433,7 +2556,7 @@ fun DriveScene(
                 paused = true
                 backOpen = true
             }
-            if (t > plan.total + 1f) {
+            if (t > plan.total + (if (crash) 2.2f else 1f)) {
                 finish()
                 break
             }
@@ -2444,6 +2567,7 @@ fun DriveScene(
     val blocks = plan.pts.size - 1
     val blockNo by remember(plan) { derivedStateOf { min(plan.camAt(plan.distAt(t)).seg + 1, blocks) } }
     val arrived by remember(plan) { derivedStateOf { t > plan.total } }
+    val braking by remember(plan) { derivedStateOf { crash && t > plan.total - 1.4f && t <= plan.total } }
     val chatShown by remember(plan) {
         derivedStateOf {
             val f = (t / plan.total - 0.05f) / (chatEnd - 0.05f)
@@ -2455,8 +2579,23 @@ fun DriveScene(
     Box(Modifier.fillMaxSize().background(Color(0xFF1D2027))) {
         Canvas(Modifier.fillMaxSize()) {
             look = lookFor(city)
-            drawWorld(city, plan, t, destKey, crashAt, traffic, labels, drone)
-            if (!drone) drawCab(t, plan, plan.distAt(t), labels)
+            // on a crash the screen jolts for a moment as we hit
+            val hit = t - plan.total
+            val jolt = if (crash && hit >= 0f && hit < 0.4f) (1f - hit / 0.4f) * size.width * 0.02f else 0f
+            translate(jolt * sin(hit * 70f), jolt * cos(hit * 55f)) {
+                drawWorld(city, plan, t, destKey, crashKind, traffic, labels, drone)
+                if (!drone) drawCab(t, plan, plan.distAt(t), labels)
+            }
+            if (crash && hit > -1.4f) {
+                // red at the edges while braking and after, and a white flash on impact
+                drawRect(
+                    Brush.radialGradient(
+                        0f to Color(0x00FF2828), 1f to Color(0x47FF2828),
+                        center = Offset(size.width / 2f, size.height * 0.45f), radius = size.height * 0.7f
+                    )
+                )
+                if (hit >= 0f && hit < 0.35f) drawRect(Color.White.copy(alpha = 0.6f * (1f - hit / 0.35f)))
+            }
         }
         // dark glass banner: where we are going, how far along, and the weather
         Column(
@@ -2539,15 +2678,41 @@ fun DriveScene(
                 }
             }
         }
-        if (arrived) {
+        if (braking) {
+            Text(
+                "BRAKING!", color = Color(0xFFFF5252), fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 220.dp)
+                    .background(HudGlass, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 26.dp, vertical = 8.dp)
+            )
+        }
+        if (arrived && crash) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(top = 170.dp)
+                    .background(Color(0xF2E53935), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 28.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    if (crashPed) "Hit a pedestrian!" else "Car crash!",
+                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
+                )
+                Text("Accident · F · the run ends", color = Color(0xFFFFE0DE), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        } else if (arrived) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(if (crash) Color(0xF2E53935) else Color(0xF24DC43B), RoundedCornerShape(24.dp))
+                    .background(Color(0xF24DC43B), RoundedCornerShape(24.dp))
                     .padding(horizontal = 28.dp, vertical = 14.dp)
             ) {
                 Text(
-                    if (crash) "Accident!" else "Arrived",
+                    "Arrived",
                     color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
                 )
             }

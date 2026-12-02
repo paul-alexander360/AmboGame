@@ -587,16 +587,16 @@ class RouteState(val player: PlayerData) {
         version++
     }
 
-    // right = how many of the 3 important findings were picked
-    fun finishHandoff(right: Int) {
+    // right = how many of the important findings were picked, out of need (3, or 2 before Vitals)
+    fun finishHandoff(right: Int, need: Int = 3) {
         if (!handoff) return
         handoff = false
-        gHand = when (right) {
-            3 -> 0
-            2 -> 1
+        gHand = when (need - right) {
+            0 -> 0
+            1 -> 1
             else -> 2
         }
-        nHand = "$right of 3 findings right"
+        nHand = "$right of $need findings right"
         handBonus = right * HANDOFF_BONUS
         runOver = true
         award()
