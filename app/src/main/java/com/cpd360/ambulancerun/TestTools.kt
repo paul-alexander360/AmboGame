@@ -87,6 +87,8 @@ object TestNext {
     var worse by mutableIntStateOf(0)
     // how: -1 any, 0 oxygen, 1 sugar, 2 bleeding, 4 heart, 5 their own way (the new patients)
     var worseWay by mutableIntStateOf(-1)
+    // ambulance crash: 0 random, 1 never, 2 hit a pedestrian, 3 car crash
+    var crash by mutableIntStateOf(0)
 }
 
 private val TestBg = Color(0xFF13161D)
@@ -246,6 +248,11 @@ fun TestToolsScreen(player: PlayerData, rs: RouteState, onBack: () -> Unit) {
                 TestNext.road
             ) { TestNext.road = it }
             TestNote("Puts this event in the next city you start, from any level. Tap Go in Jump to for a new city now.")
+        }
+
+        TestCard("AMBULANCE CRASH") {
+            Chips(listOf(0 to "Random", 1 to "Never", 2 to "Hit a pedestrian", 3 to "Car crash"), TestNext.crash) { TestNext.crash = it }
+            TestNote("Your next drive ends in this crash, on the way to the patient or to the hospital, whichever comes first. You get an F and the run ends. Then it goes back to Random. Never keeps crashes off until you change it.")
         }
 
         TestCard("PATIENT GETS WORSE") {
