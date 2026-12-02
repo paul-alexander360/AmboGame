@@ -320,7 +320,10 @@ class RouteState(val player: PlayerData) {
         if (r.nextInt(100) >= CRASH_CHANCE && fc == null) return emptyList()
         val sev = (if (r.nextBoolean()) listOf(2, 1, 0) else listOf(2, 1)).shuffled(r)
         val first = Patient(level, Random(r.nextLong()), sev[0])
-        return listOf(first) + sev.drop(1).map { Patient(level, Random(r.nextLong()), it, first.address) }
+        val all = listOf(first) + sev.drop(1).map { Patient(level, Random(r.nextLong()), it, first.address) }
+        // Same order as the roles on the pick screen: driver, passenger, other driver
+        all[1].passenger = true
+        return all
     }
 
     fun needsTriage(): Boolean = victims.size > 1 && !triaged

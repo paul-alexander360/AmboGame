@@ -617,7 +617,16 @@ private val PatientPants = listOf(
     tone(0xFF5A4434, 0xFF36281C)
 )
 
-class PatientLook(val look: Look, val shirt: Int, val pants: Int, val hand: Int)
+// car >= 0 puts the patient in their crashed car (the paint colour), and driver adds the steering wheel
+class PatientLook(val look: Look, val shirt: Int, val pants: Int, val hand: Int, val car: Int = -1, val driver: Boolean = true)
+
+// Car paint: silver, red, blue, white
+private val CarPaints = listOf(
+    tone(0xFFC9CED6, 0xFF7D848E),
+    tone(0xFFB8403A, 0xFF6A1E1A),
+    tone(0xFF3A64B0, 0xFF1D3768),
+    tone(0xFFECEEF0, 0xFFA4AAB2)
+)
 
 private fun DrawScope.room() {
     drawRect(Brush.verticalGradient(listOf(Color(0xFF433D44), Color(0xFF26222A)), 0f, 320f), Offset.Zero, Size(316f, 320f))
@@ -654,13 +663,109 @@ private fun DrawScope.room() {
     drawRoundRect(Color(0xFF2A2018), Offset(250f, 256f), Size(8f, 8f), CornerRadius(2f))
 }
 
-// The patient sitting on a couch at home, in a 316 x 320 box
+// A crashed car seen from the side at night, the driver's door open. The patient sits on the seat facing out,
+// knees over the sill and feet on the road. Everything here is behind the patient. In a 316 x 320 box.
+private fun DrawScope.carBehind(paintIx: Int, driver: Boolean) {
+    val paint = CarPaints[paintIx.coerceIn(0, CarPaints.size - 1)]
+    val sky = Brush.verticalGradient(listOf(Color(0xFF0B1226), Color(0xFF1E2842)), 0f, 160f)
+    // Night street: buildings with lit windows, a street light, the road
+    drawRect(sky, Offset.Zero, Size(316f, 320f))
+    drawRect(Color(0xFF1A2030), Offset(0f, 50f), Size(70f, 120f))
+    drawRect(Color(0xFF1C2232), Offset(230f, 30f), Size(86f, 140f))
+    for (i in 0..7) drawRect(Color(0xFFFFCF7A), Offset(238f + (i % 3) * 24f, 42f + (i / 3) * 30f), Size(12f, 14f), alpha = if (i % 2 == 1) 0.25f else 0.6f)
+    drawRect(Color(0xFFFFCF7A), Offset(8f, 66f), Size(12f, 14f), alpha = 0.5f)
+    drawRect(Color(0xFF4A4F5A), Offset(150f, 20f), Size(3f, 150f))
+    soft(Color(0xFFFFD27A), 0.35f, 158f, 22f, 16f, 16f, 12f)
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF2A2D35), Color(0xFF17181C)), 246f, 320f), Offset(0f, 246f), Size(316f, 74f))
+    // Ambulance lights from behind you
+    soft(Color(0xFFFF2A2A), 0.4f, -10f, 160f, 50f, 60f, 40f)
+    soft(Color(0xFF2A5BFF), 0.3f, 20f, 270f, 50f, 40f, 40f)
+    // Car body: roof line and the side
+    part(pth {
+        m(-10f, 62f); q(20f, 40f, 80f, 38f); l(250f, 38f); q(290f, 40f, 330f, 80f); l(330f, 258f); l(-10f, 258f); z()
+    }, paint, 6f, hl(140f, 42f, 80f, 4f), 0.3f)
+    // Rear window on the left
+    drawPath(pth { m(-10f, 74f); q(16f, 54f, 54f, 52f); l(54f, 130f); l(-10f, 130f); z() }, Color(0xFF0D1220), alpha = 0.9f)
+    // The door opening, and the far window with the other car behind it
+    drawPath(pth { m(66f, 50f); l(246f, 50f); q(262f, 52f, 274f, 70f); l(274f, 236f); l(66f, 236f); z() }, Color(0xFF0F1014))
+    drawPath(pth { m(76f, 58f); l(240f, 58f); q(254f, 60f, 264f, 76f); l(264f, 132f); l(76f, 132f); z() }, sky)
+    drawPath(pth { m(170f, 132f); l(180f, 112f); q(196f, 106f, 222f, 108f); l(240f, 118f); l(248f, 132f); z() }, Color(0xFF7A2626))
+    soft(Color(0xFFFFB21A), 0.6f, 174f, 126f, 6f, 6f, 6f)
+    drawCircle(Color(0xFFFFE08A), 2.2f, Offset(174f, 126f))
+    soft(Color(0xFF9AA0AA), 0.18f, 234f, 96f, 6f, 22f, 6f)
+    drawRect(Color(0xFF1C1D22), Offset(76f, 128f), Size(188f, 10f))
+    drawRect(Color(0xFF1A1B20), Offset(66f, 132f), Size(208f, 104f))
+    // Dashboard toward the front
+    drawPath(pth { m(214f, 132f); q(236f, 122f, 274f, 126f); l(274f, 180f); l(222f, 178f); z() }, Color(0xFF26272D))
+    // Seat back and headrest at the rear of the opening
+    val seat = tone(0xFF4A4D56, 0xFF26282E)
+    part(rr(80f, 52f, 28f, 24f, 8f), seat, 3f)
+    part(pth { m(84f, 82f); q(80f, 76f, 84f, 70f); l(106f, 68f); q(112f, 70f, 112f, 82f); l(120f, 214f); l(92f, 218f); z() }, seat, 4f)
+    if (driver) {
+        // Steering wheel seen edge on, with the burst airbag hanging from it
+        drawLine(Color(0xFF141519), Offset(236f, 150f), Offset(254f, 182f), 8f, StrokeCap.Round)
+        rotate(18f, Offset(234f, 154f)) {
+            drawOval(Color(0xFF141519), Offset(225f, 120f), Size(18f, 68f), style = Stroke(9f))
+            drawOval(Color(0xFF3A3C43), Offset(225f, 120f), Size(18f, 68f), style = Stroke(4f))
+        }
+        part(pth {
+            m(228f, 132f); q(206f, 136f, 204f, 162f); q(202f, 188f, 218f, 194f); q(230f, 196f, 234f, 176f); q(240f, 152f, 234f, 134f); z()
+        }, tone(0xFFEFEDE7, 0xFFB9B6AE), 4f, hl(214f, 150f, 5f, 10f))
+    } else {
+        // Glovebox and the passenger airbag
+        drawRoundRect(Color(0xFF2E3036), Offset(236f, 150f), Size(30f, 20f), CornerRadius(3f))
+        drawLine(Color(0xFF444444), Offset(240f, 160f), Offset(262f, 160f), 2f)
+        part(pth { m(234f, 138f); q(214f, 144f, 216f, 168f); q(222f, 180f, 238f, 172f); z() }, tone(0xFFEFEDE7, 0xFFB9B6AE), 3f)
+    }
+    // Door sill, with broken glass on it
+    part(rr(60f, 232f, 222f, 16f, 3f), paint, 4f)
+    drawRect(Color(0xFF111111), Offset(60f, 230f), Size(222f, 5f))
+    for (i in 0..13) {
+        val x = 66f + (i * 53) % 210
+        val y = 238f + (i * 5) % 7
+        drawPath(pth { m(x, y); l(x + 2f + i % 3, y - 2f); l(x + 3f, y + 2f); z() }, Color(0xFFDFF0FF), alpha = 0.5f + (i % 3) * 0.15f)
+    }
+    // Rear wheel at the left edge
+    drawCircle(Color(0xFF141416), 34f, Offset(18f, 262f))
+    drawCircle(Color(0xFF6A6E76), 18f, Offset(18f, 262f))
+    drawCircle(Color(0xFF2A2C30), 7f, Offset(18f, 262f))
+    soft(Color.Black, 0.35f, 158f, 304f, 64f, 7f, 5f)
+}
+
+// In front of the patient: the open door swung toward you on its front hinge, then the night light
+private fun DrawScope.carFront(paintIx: Int) {
+    val paint = CarPaints[paintIx.coerceIn(0, CarPaints.size - 1)]
+    drawPath(pth { m(276f, 50f); l(330f, 28f); l(330f, 320f); l(276f, 258f); z() }, Brush.horizontalGradient(listOf(paint.dark, paint.base), 276f, 330f))
+    drawPath(pth { m(282f, 58f); l(330f, 40f); l(330f, 130f); l(282f, 136f); z() }, Color(0xFF0D1220), alpha = 0.85f)
+    // Cracked door window
+    val crack = Color(0xFFE8F0FF)
+    for ((x, y) in listOf(322f to 66f, 290f to 80f, 296f to 122f, 330f to 102f)) drawLine(crack, Offset(306f, 90f), Offset(x, y), 1f, alpha = 0.7f)
+    drawLine(Color(0xFF0A0A0C), Offset(276f, 50f), Offset(276f, 258f), 4f)
+    drawRoundRect(Color(0xFF2A2C32), Offset(290f, 160f), Size(20f, 5f), CornerRadius(2f))
+    drawRect(
+        Brush.radialGradient(
+            0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f),
+            center = Offset(158f, 150f), radius = 240f
+        ),
+        Offset.Zero, Size(316f, 320f)
+    )
+    drawRect(Color(0xFF2A3A70), Offset.Zero, Size(316f, 320f), alpha = 0.12f, blendMode = BlendMode.Multiply)
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color(0xFFFF3030).copy(alpha = 0.16f), 1f to Color.Transparent,
+            center = Offset(0f, 150f), radius = 140f
+        ),
+        140f, Offset(0f, 150f), blendMode = BlendMode.Screen
+    )
+}
+
+// The patient sitting on a couch at home, or in their crashed car, in a 316 x 320 box
 fun DrawScope.paintedPatient(pl: PatientLook) {
     val o = pl.look
     val shirt = PatientShirts[pl.shirt.coerceIn(0, PatientShirts.size - 1)]
     val pants = PatientPants[pl.pants.coerceIn(0, PatientPants.size - 1)]
     val skin = o.skin
-    room()
+    if (pl.car >= 0) carBehind(pl.car, pl.driver) else room()
     val rx = 26f
     val ry = rx * 1.16f
     val cx = 158f
@@ -715,6 +820,10 @@ fun DrawScope.paintedPatient(pl: PatientLook) {
             part(cap(cx - 42.8f, n + 64f, cx - 20f, 236f, 12f), skin, 3f, hl(cx - 39.3f, n + 74f, 2f, 5f))
             part(ell(cx - 17f, 240f, 9f, 7f), skin, 2.5f, hl(cx - 20f, 237f, 3f, 2f))
         }
+    }
+    if (pl.car >= 0) {
+        carFront(pl.car)
+        return
     }
     // Room light: a dark edge, a cool night tint and the warm lamp
     drawRect(
