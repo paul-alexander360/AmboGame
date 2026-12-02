@@ -183,6 +183,7 @@ fun HomeScreen(version: String, player: PlayerData) {
                 toHospital = rs.stage == 1,
                 destKey = rs.destKey(),
                 crash = rs.accSeg >= 0,
+                crashPed = rs.accType == "pedestrian",
                 sirenOn = player.sirenSound,
                 chat = if (rs.stage == 1 && rs.accSeg < 0) rs.chat else emptyList(),
                 patient = rs.patient,
