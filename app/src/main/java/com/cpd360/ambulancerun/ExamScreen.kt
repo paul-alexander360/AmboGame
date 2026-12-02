@@ -159,7 +159,6 @@ fun ExamScreen(p: Patient, level: Int, player: PlayerData, onDone: () -> Unit) {
             }
         }
         Label("Treatments")
-        val treatGlyphs = listOf("O₂", "G", "✚", "CPR", "⚡", "🌬", "Epi", "🧊", "Nar", "❄", "🛡", "🧣")
         // Two rows of six so all twelve fit
         for (row in treatNames.indices.chunked(6)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

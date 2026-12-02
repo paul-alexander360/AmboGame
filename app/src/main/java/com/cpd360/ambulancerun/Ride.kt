@@ -109,15 +109,15 @@ fun rideChat(p: Patient, rnd: Random): List<ChatLine> {
 }
 
 // Which way a patient can get worse on the way, given the treatments you own. -1 = they stay stable.
-// 0 oxygen falls, 1 blood sugar drops, 2 bleeding starts again, 4 heart races
+// 0 oxygen falls, 1 blood sugar drops (only for low sugar), 2 bleeding starts again (only if they were bleeding), 4 heart races
 // mode 0 random, 1 never, 2 always (Test tools); way limits it to one treatment, or -1 for any.
 fun pickWorse(p: Patient, player: PlayerData, rnd: Random, mode: Int = 0, way: Int = -1): Int {
     if (mode == 1 || p.kind == WELL || p.kind == ARREST) return -1
     if (p.level < 3 && mode != 2) return -1
     val l = ArrayList<Int>()
     if (player.hasTreat(0) && (p.kind == RESP || p.kind == CARDIAC || p.kind == NEURO)) l.add(0)
-    if (player.hasTreat(1) && p.kind == DIABETIC) l.add(1)
-    if (player.hasTreat(2) && p.kind == TRAUMA && p.injury > 0) l.add(2)
+    if (player.hasTreat(1) && p.kind == DIABETIC && p.startGlu == 0) l.add(1)
+    if (player.hasTreat(2) && p.kind == TRAUMA && p.injury == 1) l.add(2)
     if (player.hasTreat(4) && p.kind == CARDIAC) l.add(4)
     // The new patients get worse in their own way, and need their own treatment again
     val own = kindTreat[p.kind]
@@ -260,10 +260,10 @@ fun BackCare(rs: RouteState, inDrive: Boolean, firstStep: Int = 0, onDone: () ->
     val p = rs.patient
     val k = rs.worse
     LaunchedEffect(Unit) { rs.startWorse() }
-    var step by remember { mutableIntStateOf(firstStep) }
+    // Opens at the result if the treatment was already done (Back pressed during the drive)
+    var step by remember { mutableIntStateOf(if (rs.worseDone) 2 else firstStep) }
     // The time left lives in RouteState so skipping the drive doesn't start the timer over
     val left = rs.worseLeft
-    var picked by remember { mutableIntStateOf(-1) }
     LaunchedEffect(step) {
         while (step < 2 && rs.worseLeft > 0) {
             delay(1000)
@@ -350,7 +350,6 @@ fun BackCare(rs: RouteState, inDrive: Boolean, firstStep: Int = 0, onDone: () ->
                 "PICK ONE TREATMENT", color = MuteText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
             )
-            val glyphs = listOf("O₂", "G", "✚", "CPR", "⚡", "🌬", "Epi", "🧊", "Nar", "❄", "🛡", "🧣")
             // The right one and up to three others you own, in a mixed order
             val choices = remember(k) {
                 val r = Random(p.address.hashCode().toLong() + k)
@@ -372,13 +371,13 @@ fun BackCare(rs: RouteState, inDrive: Boolean, firstStep: Int = 0, onDone: () ->
                                 )
                                 .border(1.dp, Color(0x29FFFFFF), CircleShape)
                                 .clickable(enabled = own) {
-                                    picked = t
+                                    rs.worsePick = t
                                     rs.finishWorse(t == k)
                                     step = 2
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(if (own) glyphs[t] else "🔒", color = Color.White, fontSize = if (glyphs[t].length > 2) 13.sp else 17.sp, fontWeight = FontWeight.Bold)
+                            Text(if (own) treatGlyphs[t] else "🔒", color = Color.White, fontSize = if (treatGlyphs[t].length > 2) 13.sp else 17.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(treatNames[t].substringBefore(" /"), color = Color(0xFFC9D0DC), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -404,8 +403,8 @@ fun BackCare(rs: RouteState, inDrive: Boolean, firstStep: Int = 0, onDone: () ->
                 Text(
                     when {
                         ok -> "\"That did it. " + (if (p.female) "She's" else "He's") + " looking better.\""
-                        picked < 0 -> "\"Too late, we're nearly there. The ER will take over.\""
-                        else -> "\"" + treatNames[picked].substringBefore(" /") + " didn't help. It needed " + treatNames[k].substringBefore(" /").lowercase() + ".\""
+                        rs.worsePick < 0 -> "\"Too late, we're nearly there. The ER will take over.\""
+                        else -> "\"" + treatNames[rs.worsePick].substringBefore(" /") + " didn't help. It needed " + treatNames[k].substringBefore(" /").lowercase() + ".\""
                     },
                     color = InkText, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )

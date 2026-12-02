@@ -40,6 +40,8 @@ val treatNames = listOf(
     "Inhaler", "EpiPen", "Burn dressing", "Narcan", "Cooling", "Seizure care", "Warm blankets"
 )
 val treatLevels = intArrayOf(3, 4, 5, 6, 8, 3, 4, 5, 6, 6, 7, 8)
+// Symbols for the round treatment buttons (exam and treat in the back)
+val treatGlyphs = listOf("O₂", "G", "✚", "CPR", "⚡", "🌬", "Epi", "🧊", "Nar", "❄", "🛡", "🧣")
 // Short names for the round treatment buttons
 fun treatShort(k: Int): String = treatNames[k].substringBefore(" /")
 
@@ -77,6 +79,8 @@ class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null
 
     val tested = mutableStateListOf(false, false, false, false, false, false)
     val treated = mutableStateListOf(*Array(treatNames.size) { false })
+    // Treatments given that this patient didn't need. Each one counts as a miss on the exam.
+    val wrong = mutableStateListOf<Int>()
     // How bad a crash patient is (see crash above), or -1
     val severity = crash
 
@@ -234,8 +238,21 @@ class Patient(val level: Int, rnd: Random, crash: Int = -1, addr: String? = null
         tested[k] = true
     }
 
+    // Does this patient need treatment k right now?
+    private fun needs(k: Int): Boolean = when (k) {
+        // The start values count too, so the order you give things in doesn't matter
+        0 -> ox in 1..92 || startOx in 1..89
+        1 -> glu == 0 || startGlu == 0
+        2 -> injury > 0
+        3 -> kind == ARREST
+        4 -> kind == CARDIAC && (hr < 80 || hr > 120 || startHr < 80 || startHr > 120)
+        else -> kindTreat[kind] == k
+    }
+
     fun treat(k: Int) {
         if (dead) return
+        // Giving it again after it worked is not a wrong treatment
+        if (!treated[k] && !needs(k) && !wrong.contains(k)) wrong.add(k)
         treated[k] = true
         when (k) {
             0 -> if (ox in 1..92) {
