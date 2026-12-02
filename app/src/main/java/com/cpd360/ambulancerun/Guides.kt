@@ -519,7 +519,7 @@ fun DrTip(key: String, level: Int, onDone: () -> Unit) {
     } else if (key == "handoff") {
         GuideCard(
             true, "Time for your handoff.",
-            "Tell **Nurse Kim** what matters. Pick the **3 findings** that matter for this patient and skip the rest. " +
+            "Tell **Nurse Kim** what matters. Pick the **findings that matter most** for this patient and skip the rest. " +
                 "Each right one earns **+$HANDOFF_BONUS credits**.",
             "Got it", onButton = onDone
         )

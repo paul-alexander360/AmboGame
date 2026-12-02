@@ -500,46 +500,53 @@ private fun Vital(m: Modifier, label: String, value: String, was: String, change
 
 class Finding(val text: String, val key: Boolean)
 
-// Three findings that matter for this call and three that don't, shuffled
+// The findings that matter for this call (3, or 2 before Vitals) and three that don't, shuffled.
+// A finding only gives a number from a test the player has, so level 1 (no Vitals yet) never asks for pulse or BP.
 fun makeFindings(rs: RouteState, rnd: Random): List<Finding> {
     val p = rs.patient
+    val has = { k: Int -> rs.player.hasTest(k) }
     val given = treatNames.indices.filter { p.treated[it] && !(p.kind == ARREST && it == 3) }.map { treatNames[it].substringBefore(" /").lowercase() }
     val they = if (p.female) "her" else "his"
     val first = if (p.kind == ARREST) "Found not breathing, CPR brought them back"
         else p.title + ": \"" + p.complaint + "\""
     var second = when (p.kind) {
-        CARDIAC -> if (p.tested[4]) (if (p.heartAttack) "ECG shows a heart attack" else "ECG normal") else "Chest pain with pulse " + p.startHr
-        RESP -> "Oxygen was " + p.startOx + "% at the scene"
-        DIABETIC -> "Blood sugar was " + (if (p.startGlu == 0) "low" else "high")
-        TRAUMA -> listOf("Bumped head, no injury found", "Bleeding from a cut", "Broken bone")[p.injury.coerceIn(0, 2)]
-        NEURO -> if (p.stroke) "Stroke test positive" else "Dizzy, stroke test negative"
-        ASTHMA -> "Wheezing, oxygen was " + p.startOx + "%"
-        ALLERGY -> "Swelling after an allergy, BP was low"
+        CARDIAC -> if (p.tested[4]) (if (p.heartAttack) "ECG shows a heart attack" else "ECG normal")
+            else if (has(0)) "Chest pain with pulse " + p.startHr else "Chest pain"
+        RESP -> if (has(1)) "Oxygen was " + p.startOx + "% at the scene" else "Hard to breathe at the scene"
+        DIABETIC -> if (has(2)) "Blood sugar was " + (if (p.startGlu == 0) "low" else "high") else "Has diabetes, not acting right"
+        TRAUMA -> if (has(5)) listOf("Bumped head, no injury found", "Bleeding from a cut", "Broken bone")[p.injury.coerceIn(0, 2)] else "Hurt, needs a check for injuries"
+        NEURO -> if (has(3)) (if (p.stroke) "Stroke test positive" else "Dizzy, stroke test negative") else "Dizzy and not acting right"
+        ASTHMA -> if (has(1)) "Wheezing, oxygen was " + p.startOx + "%" else "Wheezing, hard to breathe"
+        ALLERGY -> if (has(0)) "Swelling after an allergy, BP was low" else "Swelling after an allergy"
         BURN -> "Burn on $they arm or hand"
-        OVERDOSE -> "Took too much medicine, oxygen was " + p.startOx + "%"
+        OVERDOSE -> if (has(1)) "Took too much medicine, oxygen was " + p.startOx + "%" else "Took too much medicine, very sleepy"
         HEAT -> "Very hot and confused"
         SEIZURE -> "Had a seizure, sleepy after"
-        COLD -> "Very cold, pulse was " + p.startHr
+        COLD -> if (has(0)) "Very cold, pulse was " + p.startHr else "Very cold and shivering"
         ARREST -> "Heart started again after CPR"
         else -> "Nothing serious found"
     }
     if (given.isNotEmpty()) second += ", gave " + given.joinToString(" and ")
+    // Without Vitals there's no pulse or BP to give, so the report has only two key findings
     val third = if (rs.worseStarted) {
         "Got worse on the way, " + (if (rs.worseOk) treatNames[rs.worse].substringBefore(" /").lowercase() + " helped" else "still not right")
-    } else "Pulse " + p.hr + ", BP " + p.sys + "/" + p.dia
+    } else if (has(0)) "Pulse " + p.hr + ", BP " + p.sys + "/" + p.dia
+    else null
     val street = p.address.substringAfter(" ")
     val noise = listOf(
         "Lives on $street", "Has a cat named Biscuit", "Hurt $they wrist last year",
         "Wants $they phone charger", "$they favorite team won last night".replaceFirstChar { it.uppercase() },
         "Parked $they car on the street"
     ).shuffled(rnd).take(3)
-    return (listOf(Finding(first, true), Finding(second, true), Finding(third, true)) + noise.map { Finding(it, false) }).shuffled(rnd)
+    val keys = listOfNotNull(first, second, third).map { Finding(it, true) }
+    return (keys + noise.map { Finding(it, false) }).shuffled(rnd)
 }
 
 @Composable
 fun Handoff(rs: RouteState) {
     val items = remember(rs.version) { makeFindings(rs, Random(rs.patient.address.hashCode().toLong() + rs.version)) }
     val chosen = remember(items) { mutableStateListOf<Int>() }
+    val need = items.count { it.key }
     val nurse = remember { nurseLook() }
     Column(
         modifier = Modifier
@@ -581,7 +588,7 @@ fun Handoff(rs: RouteState) {
             Who(Color(0xFF3FA2FF), "NURSE KIM · ER")
             Spacer(Modifier.height(4.dp))
             Text(
-                highlight("\"What have you got for me?\" Pick the **3 most important** things to tell her."),
+                highlight("\"What have you got for me?\" Pick the **$need most important** things to tell her."),
                 color = InkText, fontSize = 16.sp, fontWeight = FontWeight.Bold
             )
         }
@@ -594,7 +601,7 @@ fun Handoff(rs: RouteState) {
                     .background(if (on) Color(0x242FBF5F) else Color(0x0DFFFFFF))
                     .border(1.dp, if (on) Color(0x8C2FBF5F) else Color(0x1AFFFFFF), RoundedCornerShape(14.dp))
                     .clickable {
-                        if (on) chosen.remove(i) else if (chosen.size < 3) chosen.add(i)
+                        if (on) chosen.remove(i) else if (chosen.size < need) chosen.add(i)
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -614,8 +621,8 @@ fun Handoff(rs: RouteState) {
         }
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            GreenButton("Hand off (" + chosen.size + " of 3)", Modifier.fillMaxWidth(0.85f), enabled = chosen.size == 3) {
-                rs.finishHandoff(chosen.count { items[it].key })
+            GreenButton("Hand off (" + chosen.size + " of " + need + ")", Modifier.fillMaxWidth(0.85f), enabled = chosen.size == need) {
+                rs.finishHandoff(chosen.count { items[it].key }, need)
             }
         }
         Spacer(Modifier.height(8.dp))
