@@ -101,6 +101,8 @@ class PlayerData(private val ctx: Context) {
     var boost by mutableStateOf(false)
     // Hearts-only paints bought (paint indexes)
     val paintsOwned = mutableStateListOf<Int>()
+    // Ambulance designs bought with Hearts (design ids)
+    val designsOwned = mutableStateListOf<String>()
     var totalXp by mutableIntStateOf(0)
 
     // Where you are in the game: level 1 to 8, city 0 to 4, and runs with no F in this city
@@ -117,6 +119,9 @@ class PlayerData(private val ctx: Context) {
 
     // Ambulance look
     var ambColor by mutableIntStateOf(0)
+    var design by mutableStateOf("plain")
+    var designColor by mutableIntStateOf(0)
+    var emblem by mutableIntStateOf(0)
 
     // Settings
     var sirenSound by mutableStateOf(true)
@@ -137,6 +142,9 @@ class PlayerData(private val ctx: Context) {
 
     // What Dot calls you, like "Aid 12"
     val callSign: String get() = cert + " " + (if (unit == "") "1" else unit)
+
+    // The short unit name painted on the ambulance, like M7 for Medic 7
+    val unitTag: String get() = cert.take(1) + (if (unit == "") "1" else unit)
 
     // Organization and call sign, like "County EMS · Aid 12"
     val orgLine: String get() = if (org == "") callSign else "$org · $callSign"
@@ -183,6 +191,18 @@ class PlayerData(private val ctx: Context) {
     fun spendHearts(n: Int): Boolean {
         if (hearts < n) return false
         hearts -= n
+        save()
+        return true
+    }
+
+    fun ownsDesign(d: AmbDesign): Boolean = d.cost == 0 || designsOwned.contains(d.id)
+
+    // Buys a design with Hearts and puts it on the ambulance
+    fun buyDesign(d: AmbDesign): Boolean {
+        if (ownsDesign(d) || hearts < d.cost) return false
+        hearts -= d.cost
+        designsOwned.add(d.id)
+        design = d.id
         save()
         return true
     }
@@ -250,6 +270,7 @@ class PlayerData(private val ctx: Context) {
             o.put("adsToday", adsToday)
             o.put("boost", boost)
             o.put("paintsOwned", JSONArray(paintsOwned.toList()))
+            o.put("designsOwned", JSONArray(designsOwned.toList()))
             o.put("xp", totalXp)
             o.put("cityLevel", cityLevel)
             o.put("cityIdx", cityIdx)
@@ -263,6 +284,9 @@ class PlayerData(private val ctx: Context) {
             o.put("uniform", uniform)
             o.put("look2", true)
             o.put("ambColor", ambColor)
+            o.put("design", design)
+            o.put("designColor", designColor)
+            o.put("emblem", emblem)
             o.put("sirenSound", sirenSound)
             o.put("driveScenes", driveScenes)
             o.put("droneView", droneView)
@@ -322,6 +346,11 @@ class PlayerData(private val ctx: Context) {
                 val v = po.optInt(i, -1)
                 if (v >= FIRST_HEART_PAINT && v < AmbColors.size && !paintsOwned.contains(v)) paintsOwned.add(v)
             }
+            val dn = o.optJSONArray("designsOwned")
+            if (dn != null) for (i in 0 until dn.length()) {
+                val v = dn.optString(i)
+                if (!designsOwned.contains(v) && ambDesigns.any { it.id == v }) designsOwned.add(v)
+            }
             totalXp = o.optInt("xp", 0)
             cityLevel = o.optInt("cityLevel", 1).coerceIn(1, MAX_LEVEL)
             cityIdx = o.optInt("cityIdx", 0).coerceIn(0, 4)
@@ -345,6 +374,10 @@ class PlayerData(private val ctx: Context) {
             uniform = o.optInt("uniform", 0).coerceIn(0, 4)
             ambColor = o.optInt("ambColor", 0).coerceIn(0, AmbColors.size - 1)
             if (!ownsPaint(ambColor)) ambColor = 0
+            val dz = designById(o.optString("design", "plain"))
+            design = if (ownsDesign(dz)) dz.id else "plain"
+            designColor = o.optInt("designColor", 0).coerceIn(0, DesignColors.size - 1)
+            emblem = o.optInt("emblem", 0).coerceIn(0, emblemNames.size - 1)
             sirenSound = o.optBoolean("sirenSound", true)
             driveScenes = o.optBoolean("driveScenes", true)
             droneView = o.optBoolean("droneView", true)

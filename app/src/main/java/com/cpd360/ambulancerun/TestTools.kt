@@ -275,7 +275,7 @@ fun TestToolsScreen(player: PlayerData, rs: RouteState, onBack: () -> Unit) {
         TestCard("START OVER") {
             if (!confirmWipe) {
                 TestPill("Reset to a new character", TestRed, Modifier.fillMaxWidth(), 16) { confirmWipe = true }
-                TestNote("Wipes your character, level, XP, credits, Hearts, upgrades, paints and tips, then starts the game like a fresh install.")
+                TestNote("Wipes your character, level, XP, credits, Hearts, upgrades, paints, designs and tips, then starts the game like a fresh install.")
             } else {
                 TestPill("Tap again to wipe everything", TestRedHot, Modifier.fillMaxWidth(), 16) {
                     // Delete the save and restart the screen, which loads a brand new character

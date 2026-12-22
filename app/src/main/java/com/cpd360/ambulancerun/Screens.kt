@@ -37,7 +37,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -426,9 +431,15 @@ private val ambParts = listOf(
 )
 
 @Composable
-fun AmbulanceScreen(player: PlayerData, onBack: () -> Unit) {
+fun AmbulanceScreen(player: PlayerData, onHearts: () -> Unit, onBack: () -> Unit) {
     val t = rememberInfiniteTransition(label = "lights")
-    val flash by t.animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart), label = "f")
+    val flash = t.animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart), label = "f")
+    // The picture is only drawn again when the lights switch, not on every frame
+    val lit by remember { derivedStateOf { flash.value < 0.5f } }
+    // The design being looked at. It goes on the ambulance once it's owned.
+    var shown by remember { mutableStateOf(designById(player.design)) }
+    var group by remember { mutableIntStateOf(shown.group) }
+    val amb = ambLook(player, shown)
     Page("Ambulance", player, onBack) {
         Box(
             modifier = Modifier
@@ -454,44 +465,80 @@ fun AmbulanceScreen(player: PlayerData, onBack: () -> Unit) {
                 drawCircle(Color(0xFF3A6BFF), h * 0.5f, Offset(w * 0.8f, h * 0.6f), alpha = 0.10f)
                 val s = w * 0.86f / 1780f
                 translate(w * 0.07f, h * 0.74f - 875f * s) {
-                    scale(s, Offset.Zero) { ambulanceSide(player.ambColor, flash < 0.5f) }
+                    scale(s, Offset.Zero) { ambulanceSide(amb, lit) }
                 }
             }
         }
-        SectionTitle("Paint")
-        WhiteCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (i in 0 until FIRST_HEART_PAINT) {
-                    val locked = player.ambUp[COMPARTMENT] < i
-                    Swatch(
-                        AmbColors[i], player.ambColor == i, locked,
-                        if (locked) "Comp. Lv $i" else AmbColorNames[i]
-                    ) { player.ambColor = i; player.save() }
+        // The same ambulance from above, cab at the right
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassCard(18)
+                .padding(8.dp)
+        ) {
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1780f / 640f)) {
+                val s = size.width * 0.86f / 1780f
+                translate(size.width * 0.07f, (size.height - 700f * s) / 2f) {
+                    scale(s, Offset.Zero) { ambulanceTop(amb) }
                 }
             }
         }
-        SectionTitle("Hearts paints")
+        if (!player.ownsDesign(shown)) DesignBuyBar(player, shown, onHearts)
+        SectionTitle("Emblem")
         WhiteCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (i in FIRST_HEART_PAINT until AmbColors.size) {
-                    val owned = player.ownsPaint(i)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Swatch(AmbColors[i], player.ambColor == i, false, AmbColorNames[i]) {
-                            if (owned) {
-                                player.ambColor = i
-                                player.save()
-                            } else if (player.spendHearts(PAINT_COST)) {
-                                player.paintsOwned.add(i)
-                                player.ambColor = i
-                                player.save()
-                            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (i in emblemNames.indices) EmblemTile(i, player.unitTag, amb.paint, player.emblem == i) {
+                    player.emblem = i
+                    player.save()
+                }
+            }
+            if (player.emblem == EMBLEM_UNIT) Text(
+                "Shows " + player.callSign + " as " + player.unitTag + ". Change your unit number in Character.",
+                fontSize = 11.sp, color = MuteText
+            )
+        }
+        SectionTitle("Designs")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (g in designGroups.indices) Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (group == g) Color(0x1FFFBE46) else SoftFill)
+                    .border(1.dp, if (group == g) Gold else CardLine, RoundedCornerShape(10.dp))
+                    .clickable { group = g }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(designGroups[g], fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (group == g) Gold else MuteText)
+            }
+        }
+        WhiteCard {
+            for (row in ambDesigns.filter { it.group == group }.chunked(3)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (d in row) DesignTile(d, ambLook(player, d), shown.id == d.id, player.ownsDesign(d), Modifier.weight(1f)) {
+                        shown = d
+                        if (player.ownsDesign(d)) {
+                            player.design = d.id
+                            player.save()
                         }
-                        if (!owned) HeartAmount(PAINT_COST, if (player.hearts >= PAINT_COST) HeartRed else MuteText, 11, 11)
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        // Holiday and camo designs come in their own colors
+        if (shown.second == null && shown.id != "plain") {
+            SectionTitle("Design color")
+            WhiteCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (i in DesignColors.indices) Swatch(DesignColors[i], player.designColor == i) {
+                        player.designColor = i
+                        player.save()
                     }
                 }
             }
-            Text("Tap a color to buy it with Hearts. You have " + "%,d".format(player.hearts) + ".", fontSize = 11.sp, color = MuteText)
         }
+        if (shown.paint == null) PaintCards(player)
         SectionTitle("Speed")
         SpeedCard(player)
         SectionTitle("Upgrades")
@@ -502,6 +549,118 @@ fun AmbulanceScreen(player: PlayerData, onBack: () -> Unit) {
                 "Level $nextLv needs Lv " + player.compFor(nextLv) else ""
             UpgradeCard(g, n, d, player.ambUp[k], player.credits, extra, ambMax(k)) { player.buyAmb(k) }
         }
+    }
+}
+
+// Shown while you try on a design you don't own yet
+@Composable
+private fun DesignBuyBar(player: PlayerData, d: AmbDesign, onHearts: () -> Unit) {
+    val enough = player.hearts >= d.cost
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x29E53935), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0x80E53935), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(d.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = InkText)
+            Text(
+                "Trying it on. You have " + "%,d".format(player.hearts) + (if (player.hearts == 1) " Heart." else " Hearts."),
+                fontSize = 11.sp, color = MuteText
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(HeartRed)
+                .clickable { if (enough) player.buyDesign(d) else onHearts() }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(if (enough) "Buy " else "Get Hearts ", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            HeartAmount(d.cost, Color.White, 14, 14, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun DesignTile(d: AmbDesign, look: AmbLook, selected: Boolean, owned: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(SoftFill)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Gold else CardLine, RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(Modifier.fillMaxWidth().aspectRatio(1780f / 880f)) {
+            scale(size.width / 1780f, Offset.Zero) { ambulanceSide(look) }
+        }
+        Text(d.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkText, maxLines = 1)
+        if (owned) Text(if (d.cost == 0) "Free" else "Owned", fontSize = 10.sp, color = MuteText)
+        else HeartAmount(d.cost, MuteText, 10, 10)
+    }
+}
+
+@Composable
+private fun EmblemTile(k: Int, tag: String, paint: Color, selected: Boolean, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(
+            Modifier
+                .size(46.dp)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) Gold else CardLine, RoundedCornerShape(12.dp))
+                .padding(3.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(paint)
+                .clickable { onClick() }
+        ) {
+            translate(size.width / 2f, size.height / 2f) {
+                scale(size.width / 430f, Offset.Zero) { emblem(k, tag) }
+            }
+        }
+        Text(emblemNames[k], fontSize = 9.sp, color = MuteText, textAlign = TextAlign.Center)
+    }
+}
+
+// Paint colors, for designs that go over any paint
+@Composable
+private fun PaintCards(player: PlayerData) {
+    SectionTitle("Paint")
+    WhiteCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            for (i in 0 until FIRST_HEART_PAINT) {
+                val locked = player.ambUp[COMPARTMENT] < i
+                Swatch(
+                    AmbColors[i], player.ambColor == i, locked,
+                    if (locked) "Comp. Lv $i" else AmbColorNames[i]
+                ) { player.ambColor = i; player.save() }
+            }
+        }
+    }
+    SectionTitle("Hearts paints")
+    WhiteCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            for (i in FIRST_HEART_PAINT until AmbColors.size) {
+                val owned = player.ownsPaint(i)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Swatch(AmbColors[i], player.ambColor == i, false, AmbColorNames[i]) {
+                        if (owned) {
+                            player.ambColor = i
+                            player.save()
+                        } else if (player.spendHearts(PAINT_COST)) {
+                            player.paintsOwned.add(i)
+                            player.ambColor = i
+                            player.save()
+                        }
+                    }
+                    if (!owned) HeartAmount(PAINT_COST, if (player.hearts >= PAINT_COST) HeartRed else MuteText, 11, 11)
+                }
+            }
+        }
+        Text("Tap a color to buy it with Hearts. You have " + "%,d".format(player.hearts) + ".", fontSize = 11.sp, color = MuteText)
     }
 }
 

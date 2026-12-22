@@ -37,12 +37,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -393,6 +397,8 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
     val horizon = y0 - f * tan(pitch)
     // near things get extra detail (window trim, curtains, siding)
     var rich = true
+    // how much of its real color a thing keeps at night, 0 to 1. Our ambulance is lit up so its design shows.
+    private var keep = 0f
 
     fun tc(x: Float, y: Float, z: Float): FloatArray {
         val dx = x - cam.px
@@ -432,7 +438,7 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
             if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
         }
         path.close()
-        ds.drawPath(path, if (raw) col else g(col), blendMode = blend)
+        ds.drawPath(path, if (raw) col else if (keep > 0f) lerp(g(col), col, keep) else g(col), blendMode = blend)
     }
 
     fun ground(x0: Float, y0g: Float, x1: Float, y1: Float, col: Color) {
@@ -872,15 +878,15 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
         for (wv in wl) if ((wv[1] > 0f) == camLeft) wheel(cx + ax * wv[0] + bx * wv[1] * 0.93f, cy + ay * wv[0] + by * wv[1] * 0.93f, bx, by)
     }
 
-    // Rear chevrons: solid red and fluorescent yellow-green stripes at 45 degrees that meet
+    // Rear chevrons: stripes in two colors at 45 degrees that meet
     // in the middle as an arrow pointing up. wd is the width of the wall in world units.
-    fun chevrons(a: FloatArray, b: FloatArray, z0: Float, z1: Float, wd: Float) {
+    fun chevrons(a: FloatArray, b: FloatArray, z0: Float, z1: Float, wd: Float, c1st: Color, c2nd: Color) {
         val s = 0.26f
         val hw = wd / 2f
         for (k in -12 until 12) {
             val c0 = k * s
             val c1 = c0 + s
-            val col = if (k and 1 == 1) Color(0xFFE4FF1A) else Color(0xFFF0262B)
+            val col = if (k and 1 == 1) c1st else c2nd
             for (m in 0..1) {
                 // left half: x = hw - (z1 - z) - c; the right half is its mirror
                 var q = listOf(
@@ -894,9 +900,38 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
         }
     }
 
-    // Our own ambulance seen from the drone: white box with a red band, light bar,
-    // roof unit, star of life, lit rear windows and chevrons on the back
-    fun ambulance(cx: Float, cy: Float, ax: Float, ay: Float, t: Float) {
+    // Fits a flat picture onto four corners in the world: top left, top right, bottom right, bottom left
+    private fun picture(img: ImageBitmap, corners: List<FloatArray>, filter: ColorFilter) {
+        val c = corners.map { tc(it[0], it[1], it[2]) }
+        if (c.any { it[2] < NEAR }) return
+        val p = c.map { pr(it) }
+        val dx1 = p[1].x - p[2].x
+        val dy1 = p[1].y - p[2].y
+        val dx2 = p[3].x - p[2].x
+        val dy2 = p[3].y - p[2].y
+        val dx3 = p[0].x - p[1].x + p[2].x - p[3].x
+        val dy3 = p[0].y - p[1].y + p[2].y - p[3].y
+        val det = dx1 * dy2 - dx2 * dy1
+        if (abs(det) < 0.001f) return
+        val gg = (dx3 * dy2 - dx2 * dy3) / det
+        val hh = (dx1 * dy3 - dx3 * dy1) / det
+        val iw = img.width.toFloat()
+        val ih = img.height.toFloat()
+        val m = Matrix()
+        m.values[0] = (p[1].x - p[0].x + gg * p[1].x) / iw
+        m.values[1] = (p[1].y - p[0].y + gg * p[1].y) / iw
+        m.values[3] = gg / iw
+        m.values[4] = (p[3].x - p[0].x + hh * p[3].x) / ih
+        m.values[5] = (p[3].y - p[0].y + hh * p[3].y) / ih
+        m.values[7] = hh / ih
+        m.values[12] = p[0].x
+        m.values[13] = p[0].y
+        ds.withTransform({ transform(m) }) { drawImage(img, colorFilter = filter) }
+    }
+
+    // Our own ambulance seen from the drone: its paint and design on the sides and roof, the emblem,
+    // light bar, roof unit, lit rear windows and chevrons on the back
+    fun ambulance(cx: Float, cy: Float, ax: Float, ay: Float, t: Float, amb: AmbLook, wrap: AmbWrap) {
         val bx = -ay
         val by = ax
         val flash = floor(t * 4f).toInt() % 2 == 0
@@ -920,36 +955,44 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
         for (wv in arrayOf(floatArrayOf(1.7f, 1f), floatArrayOf(-1.6f, 1f), floatArrayOf(1.7f, -1f), floatArrayOf(-1.6f, -1f))) {
             wheel(px(wv[0], wv[1] * 1.02f), py(wv[0], wv[1] * 1.02f), bx, by)
         }
-        val white = Color(0xFFF4F4F8)
-        val red = Color(0xFFE53935)
+        val paint = amb.paint
+        keep = AMB_KEEP
+        val filter = gradeFilter(AMB_KEEP)
+        // which sides the camera can see: 1 is the right side, -1 the left
+        fun seen(sd: Float, ac: Float) =
+            (cam.px - px(0f, sd * ac)) * bx * sd + (cam.py - py(0f, sd * ac)) * by * sd > 0f
         // cab
-        prism(rr(cx, cy, ax, ay, 1.9f, 0.75f, 1.05f, 0.32f), rr(cx, cy, ax, ay, 1.85f, 0.7f, 1.0f, 0.3f), 0.35f, 1.35f, white, null)
+        prism(rr(cx, cy, ax, ay, 1.9f, 0.75f, 1.05f, 0.32f), rr(cx, cy, ax, ay, 1.85f, 0.7f, 1.0f, 0.3f), 0.35f, 1.35f, paint, null)
         prism(rr(cx, cy, ax, ay, 1.85f, 0.7f, 1.0f, 0.3f), rr(cx, cy, ax, ay, 1.62f, 0.5f, 0.92f, 0.26f), 1.35f, 2.15f, carGlass, null)
-        prism(rr(cx, cy, ax, ay, 1.62f, 0.5f, 0.92f, 0.26f), rr(cx, cy, ax, ay, 1.62f, 0.46f, 0.88f, 0.22f), 2.15f, 2.25f, white, Color(0xFFE8E8F0))
+        prism(rr(cx, cy, ax, ay, 1.62f, 0.5f, 0.92f, 0.26f), rr(cx, cy, ax, ay, 1.62f, 0.46f, 0.88f, 0.22f), 2.15f, 2.25f, paint, paint)
         for (sd in floatArrayOf(1f, -1f)) box(px(1.65f, sd * 1.18f), py(1.65f, sd * 1.18f), ax, ay, 0.08f, 0.13f, 1.35f, 1.75f, Color(0xFF263238), Color(0xFF37474F), Color(0xFF455A64))
+        for (sd in floatArrayOf(1f, -1f)) if (seen(sd, 1.05f)) {
+            val a = floatArrayOf(px(1.15f, sd * 1.06f), py(1.15f, sd * 1.06f))
+            val b = floatArrayOf(px(2.4f, sd * 1.06f), py(2.4f, sd * 1.06f))
+            wallPicture(if (sd > 0f) wrap.cabRight else wrap.cabLeft, a, b, sd, 0.35f, 1.35f, filter)
+        }
         // patient box
         val boxLen = 1.85f
-        box(px(-0.75f, 0f), py(-0.75f, 0f), ax, ay, boxLen, 1.18f, 0.35f, 2.95f, white, white, Color(0xFFECEEF4)) { a, b ->
+        box(px(-0.75f, 0f), py(-0.75f, 0f), ax, ay, boxLen, 1.18f, 0.35f, 2.95f, paint, paint, paint) { a, b ->
             val len = hypot(b[0] - a[0], b[1] - a[1])
             if (len > 3f) {
-                // sides: red band, thin blue line, compartment doors, a small lit window, scene lights
-                plain(a, b, 0f, 1f, 1.2f, 1.55f, red, 0.01f)
-                plain(a, b, 0f, 1f, 1.6f, 1.66f, Color(0xFF1E88E5), 0.01f)
-                for (u in floatArrayOf(0.08f, 0.3f, 0.55f)) {
-                    plain(a, b, u, u + 0.18f, 0.5f, 1.12f, Color(0xFFD7DAE3), 0.01f)
-                    plain(a, b, u + 0.08f, u + 0.1f, 0.75f, 0.8f, Color(0xFF90A4AE), 0.02f)
-                }
-                plain(a, b, 0.78f, 0.92f, 1.85f, 2.45f, Color(0xFF2B3A50), 0.01f)
-                plain(a, b, 0.79f, 0.91f, 1.9f, 2.4f, Color(0xFFFFE8B0), 0.015f)
+                // sides: the design, then scene lights at both ends
+                val sd = if ((a[0] - px(-0.75f, 0f)) * bx + (a[1] - py(-0.75f, 0f)) * by > 0f) 1f else -1f
+                wallPicture(
+                    if (sd > 0f) wrap.right else wrap.left,
+                    floatArrayOf(px(-0.75f - boxLen, sd * 1.19f), py(-0.75f - boxLen, sd * 1.19f)),
+                    floatArrayOf(px(-0.75f + boxLen, sd * 1.19f), py(-0.75f + boxLen, sd * 1.19f)),
+                    sd, 0.35f, 2.95f, filter
+                )
                 plain(a, b, 0.04f, 0.12f, 2.62f, 2.8f, Color(0xFFFFF9C4), 0.01f)
                 plain(a, b, 0.88f, 0.96f, 2.62f, 2.8f, if (flash) Color(0xFFFF1744) else Color(0xFFB71C1C), 0.01f)
             } else if (faces(a, b, px(-0.75f, 0f), py(-0.75f, 0f), -ax, -ay) > 0f) {
                 // the back: two doors with windows into the lit patient bay, chevrons, tail lights
-                plain(a, b, 0.04f, 0.96f, 0.45f, 2.7f, Color(0xFFECEEF4), 0.005f)
+                plain(a, b, 0.04f, 0.96f, 0.45f, 2.7f, lerp(paint, Color.White, 0.12f), 0.005f)
                 plain(a, b, 0.495f, 0.505f, 0.45f, 2.7f, Color(0xFF90A4AE), 0.01f)
                 for (u in floatArrayOf(0.1f, 0.58f)) plain(a, b, u, u + 0.32f, 1.75f, 2.45f, Color(0xFF2B3A50), 0.01f)
                 for (u in floatArrayOf(0.16f, 0.62f)) plain(a, b, u, u + 0.22f, 1.95f, 2.4f, Color(0xFFE8C890), 0.015f)
-                chevrons(a, b, 0.45f, 1.5f, len)
+                chevrons(a, b, 0.45f, 1.5f, len, Color(0xFFF4F4F8), chevronColor(amb))
                 plain(a, b, 0f, 0.06f, 1.4f, 2f, Color(0xFFFF1744), 0.02f)
                 plain(a, b, 0.94f, 1f, 1.4f, 2f, Color(0xFFFF1744), 0.02f)
                 plain(a, b, 0f, 0.06f, 2.7f, 2.9f, if (flash) Color(0xFFFF1744) else Color(0xFFB71C1C), 0.02f)
@@ -960,49 +1003,32 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
         }
         // rear step bumper
         box(px(-2.72f, 0f), py(-2.72f, 0f), ax, ay, 0.14f, 1.05f, 0.3f, 0.55f, Color(0xFF37474F), Color(0xFF263238), Color(0xFF546E7A))
-        // roof: air conditioner, vents, star of life
-        box(px(-1.9f, 0f), py(-1.9f, 0f), ax, ay, 0.5f, 0.62f, 2.95f, 3.3f, Color(0xFFCFD8DC), Color(0xFFB0BEC5), Color(0xFFE0E6EA))
-        for (k in -2..2) line(px(-1.9f + k * 0.18f, -0.5f), py(-1.9f + k * 0.18f, -0.5f), 3.31f, px(-1.9f + k * 0.18f, 0.5f), py(-1.9f + k * 0.18f, 0.5f), 3.31f, Color(0x993C465A), 1.5f)
-        // two roof vents, clear of the star
-        for (v in floatArrayOf(0.85f, -0.85f)) box(px(0.45f, v), py(0.45f, v), ax, ay, 0.16f, 0.16f, 2.95f, 3.08f, Color(0xFFB0BEC5), Color(0xFF90A4AE), Color(0xFF78909C))
-        // Star of Life on the roof. It is drawn square to the screen (turned with the
+        // roof: the design with its top toward the cab, ending at the light bar, then the air conditioner
+        val rl = -0.75f - boxLen
+        val rf = 0.75f
+        picture(
+            wrap.roof,
+            listOf(
+                floatArrayOf(px(rl, -1.18f), py(rl, -1.18f), 2.95f), floatArrayOf(px(rf, -1.18f), py(rf, -1.18f), 2.95f),
+                floatArrayOf(px(rf, 1.18f), py(rf, 1.18f), 2.95f), floatArrayOf(px(rl, 1.18f), py(rl, 1.18f), 2.95f)
+            ), filter
+        )
+        box(px(-2f, 0f), py(-2f, 0f), ax, ay, 0.32f, 0.42f, 2.95f, 3.2f, Color(0xFFCFD8DC), Color(0xFFB0BEC5), Color(0xFFE0E6EA))
+        for (k in -1..1) line(px(-2f + k * 0.17f, -0.33f), py(-2f + k * 0.17f, -0.33f), 3.21f, px(-2f + k * 0.17f, 0.33f), py(-2f + k * 0.17f, 0.33f), 3.21f, Color(0x993C465A), 1.5f)
+        // The emblem on the roof. It is drawn square to the screen (turned with the
         // ambulance) so it keeps its true shape instead of being squashed by the low view.
-        val c0 = tc(px(-0.55f, 0f), py(-0.55f, 0f), 2.97f)
+        val c0 = tc(px(-0.85f, 0f), py(-0.85f, 0f), 2.97f)
         val c1 = tc(px(0.25f, 0f), py(0.25f, 0f), 2.97f)
         if (c0[2] >= NEAR && c1[2] >= NEAR) {
             val p0 = pr(c0)
             val p1 = pr(c1)
-            val k = f / c0[2]
-            val up = atan2(p1.y - p0.y, p1.x - p0.x)
-            val blue = lerp(g(Color(0xFF1E6FD9)), Color(0xFF1E6FD9), 0.55f)
-            val white = lerp(g(Color(0xFFF4F4F8)), Color(0xFFF4F4F8), 0.55f)
-            fun bar(ang: Float, len: Float, wd: Float, col: Color) {
-                val ux = cos(up + ang)
-                val uy = sin(up + ang)
-                val path = Path()
-                path.moveTo(p0.x + (ux * len - uy * wd) * k, p0.y + (uy * len + ux * wd) * k)
-                path.lineTo(p0.x + (ux * len + uy * wd) * k, p0.y + (uy * len - ux * wd) * k)
-                path.lineTo(p0.x + (-ux * len + uy * wd) * k, p0.y + (-uy * len - ux * wd) * k)
-                path.lineTo(p0.x + (-ux * len - uy * wd) * k, p0.y + (-uy * len + ux * wd) * k)
-                path.close()
-                ds.drawPath(path, col)
-            }
-            val third = PI.toFloat() / 3f
-            for (i in 0..2) bar(i * third, 0.66f, 0.21f, white)
-            for (i in 0..2) bar(i * third, 0.6f, 0.16f, blue)
-            // staff and the snake winding round it
-            val ux = cos(up)
-            val uy = sin(up)
-            ds.drawLine(white, Offset(p0.x - ux * 0.48f * k, p0.y - uy * 0.48f * k), Offset(p0.x + ux * 0.48f * k, p0.y + uy * 0.48f * k), max(1f, 0.06f * k), StrokeCap.Round)
-            val snake = Path()
-            for (q in 0..12) {
-                val al = -0.4f + q * 0.07f
-                val ac = sin(q * 1.4f) * 0.08f
-                val x = p0.x + (ux * al - uy * ac) * k
-                val y = p0.y + (uy * al + ux * ac) * k
-                if (q == 0) snake.moveTo(x, y) else snake.lineTo(x, y)
-            }
-            ds.drawPath(snake, white, style = Stroke(max(1f, 0.035f * k), cap = StrokeCap.Round))
+            val k = f / c0[2] * 0.45f / 165f
+            val up = atan2(p1.y - p0.y, p1.x - p0.x) * 180f / PI.toFloat()
+            ds.withTransform({
+                translate(p0.x, p0.y)
+                rotate(up + 90f, Offset.Zero)
+                scale(k, k, Offset.Zero)
+            }) { emblem(amb.emblem, amb.tag) }
         }
         // light bar across the front of the box: red, white and blue segments
         box(px(0.95f, 0f), py(0.95f, 0f), ax, ay, 0.2f, 1.15f, 2.95f, 3.05f, Color(0xFF263238), Color(0xFF263238), Color(0xFF37474F))
@@ -1019,6 +1045,25 @@ private class Renderer(val ds: DrawScope, val cam: DriveCam, val drone: Boolean)
             val col = if (sd > 0f) (if (flash) Color(0xFFFF1744) else Color(0xFFB71C1C)) else (if (flash) Color(0xFF0D47A1) else Color(0xFF2979FF))
             box(px(1.75f, sd), py(1.75f, sd), ax, ay, 0.1f, 0.18f, 2.25f, 2.36f, col, Color(0xFF37474F), col)
         }
+        keep = 0f
+    }
+
+    // A picture on a side of the ambulance. a is the rear end and b the front end.
+    private fun wallPicture(img: ImageBitmap, a: FloatArray, b: FloatArray, sd: Float, z0: Float, z1: Float, filter: ColorFilter) {
+        // from the left side the front is on the left
+        val l = if (sd > 0f) a else b
+        val r = if (sd > 0f) b else a
+        picture(
+            img,
+            listOf(floatArrayOf(l[0], l[1], z1), floatArrayOf(r[0], r[1], z1), floatArrayOf(r[0], r[1], z0), floatArrayOf(l[0], l[1], z0)),
+            filter
+        )
+    }
+
+    // The stripes on the back use the design's color, or red when that would not show on white
+    private fun chevronColor(amb: AmbLook): Color {
+        val c = if (amb.design.id == "plain") amb.paint else amb.second
+        return if (c.red + c.green + c.blue > 2.4f) Color(0xFFF0262B) else c
     }
 
     // Something flat that always faces the camera: gives screen x, y of its base and pixels per world unit
@@ -1071,7 +1116,7 @@ private fun clipRect(pts: List<FloatArray>, x0: Float, x1: Float, z0: Float, z1:
 private fun faces(a: FloatArray, b: FloatArray, cx: Float, cy: Float, dx: Float, dy: Float): Float =
     ((a[0] + b[0]) / 2f - cx) * dx + ((a[1] + b[1]) / 2f - cy) * dy
 
-private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destKey: Int, crash: Int, tr: Traffic, lab: Labels, drone: Boolean) {
+private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destKey: Int, crash: Int, tr: Traffic, lab: Labels, drone: Boolean, ours: AmbLook, wrap: AmbWrap) {
     val d = plan.distAt(t)
     // amb is where the ambulance is; cam is where we look from (the drone sits above and behind it)
     val amb = plan.camAt(d)
@@ -1718,7 +1763,7 @@ private fun DrawScope.drawWorld(city: CityData, plan: DrivePlan, t: Float, destK
     }
     if (crash != CRASH_NONE) crashScene(r, plan, t, crash, faceK, objs)
     // from the drone we see our own ambulance
-    if (drone) objs.add(Obj(DRONE_BACK) { r.ambulance(amb.px, amb.py, amb.hx, amb.hy, t) })
+    if (drone) objs.add(Obj(DRONE_BACK) { r.ambulance(amb.px, amb.py, amb.hx, amb.hy, t, ours, wrap) })
     objs.sortByDescending { it.d }
     for (o in objs) o.fn()
     weather(r, cam, t, drone)
@@ -1855,6 +1900,7 @@ private fun DrawScope.crashScene(r: Renderer, plan: DrivePlan, t: Float, crash: 
 
 // how far behind the ambulance the drone flies
 private const val DRONE_BACK = 10.5f
+private const val AMB_KEEP = 0.7f
 
 // Night sky, stars, moon, clouds and a far skyline that turn with the ambulance, then the ground below
 private fun DrawScope.drawSky(r: Renderer, cam: DriveCam, t: Float) {
@@ -2316,12 +2362,13 @@ private fun DrawScope.weather(r: Renderer, cam: DriveCam, t: Float, drone: Boole
     }
 }
 
-private fun DrawScope.drawCab(t: Float, plan: DrivePlan, d: Float, lab: Labels) {
+private fun DrawScope.drawCab(t: Float, plan: DrivePlan, d: Float, lab: Labels, amb: AmbLook) {
     val w = size.width
     val h = size.height
     val frame = gc(Color(0xFF1D2027))
     val flash = floor(t * 4f).toInt() % 2 == 0
     val red = gc(Color(0xFFD01010))
+    val paint = gc(amb.paint)
     drawRect(frame, size = Size(w, h * 0.055f))
     for (i in 0..7) {
         val on = (i + (if (flash) 0 else 1)) % 2 == 0
@@ -2338,21 +2385,21 @@ private fun DrawScope.drawCab(t: Float, plan: DrivePlan, d: Float, lab: Labels) 
     drawPath(pr, frame)
     // side mirrors
     for (mx in floatArrayOf(w * 0.06f, w * 0.94f)) {
-        drawRoundRect(red, Offset(mx - w * 0.07f, h * 0.5f), Size(w * 0.14f, h * 0.085f), CornerRadius(10f, 10f))
+        drawRoundRect(paint, Offset(mx - w * 0.07f, h * 0.5f), Size(w * 0.14f, h * 0.085f), CornerRadius(10f, 10f))
         drawRoundRect(
             Brush.verticalGradient(listOf(gc(Color(0xFFB3E5FC)), gc(Color(0xFF8A8FB0))), startY = h * 0.505f, endY = h * 0.58f),
             Offset(mx - w * 0.06f, h * 0.507f), Size(w * 0.12f, h * 0.07f), cornerRadius = CornerRadius(8f, 8f)
         )
         drawRect(Color(0x59FFFFFF), Offset(mx - w * 0.05f, h * 0.512f), Size(w * 0.03f, h * 0.06f))
     }
-    // red hood with a shine and a white stripe
+    // hood in the ambulance's paint, with a shine and a stripe in the design's color
     val hood = Path()
     hood.moveTo(0f, h * 0.70f)
     hood.qTo(0f, h * 0.70f, w / 2f, h * 0.655f, w, h * 0.70f)
     hood.lineTo(w, h)
     hood.lineTo(0f, h)
     hood.close()
-    drawPath(hood, red)
+    drawPath(hood, paint)
     val shine = Path()
     shine.moveTo(w * 0.1f, h * 0.69f)
     shine.qTo(w * 0.1f, h * 0.69f, w / 2f, h * 0.66f, w * 0.9f, h * 0.69f)
@@ -2367,7 +2414,7 @@ private fun DrawScope.drawCab(t: Float, plan: DrivePlan, d: Float, lab: Labels) 
     stripe.lineTo(w, h * 0.724f)
     stripe.qTo(w, h * 0.724f, w / 2f, h * 0.682f, 0f, h * 0.724f)
     stripe.close()
-    drawPath(stripe, gc(Color.White))
+    drawPath(stripe, gc(if (amb.design.id == "plain") Color.White else amb.second))
     // wipers: at rest, or sweeping in the rain
     val wip = gc(Color(0xFF111111))
     if (look.rain) {
@@ -2494,6 +2541,7 @@ fun DriveScene(
     destKey: Int,
     crash: Boolean,
     sirenOn: Boolean,
+    amb: AmbLook,
     crashPed: Boolean = false,
     chat: List<ChatLine> = emptyList(),
     patient: Patient? = null,
@@ -2507,6 +2555,8 @@ fun DriveScene(
     val plan = remember(city, nodes, start, end) { DrivePlan(city, nodes, start, end) }
     val crashKind = if (!crash) CRASH_NONE else if (crashPed) CRASH_PED else CRASH_CAR
     var t by remember { mutableFloatStateOf(0f) }
+    // The design is painted once, then fitted onto the ambulance on every frame
+    val wrap = remember(amb) { ambWrap(amb) }
     val traffic = remember(plan) { Traffic(city.n) }
     val tm = rememberTextMeasurer()
     val labels = remember(tm) {
@@ -2583,8 +2633,8 @@ fun DriveScene(
             val hit = t - plan.total
             val jolt = if (crash && hit >= 0f && hit < 0.4f) (1f - hit / 0.4f) * size.width * 0.02f else 0f
             translate(jolt * sin(hit * 70f), jolt * cos(hit * 55f)) {
-                drawWorld(city, plan, t, destKey, crashKind, traffic, labels, drone)
-                if (!drone) drawCab(t, plan, plan.distAt(t), labels)
+                drawWorld(city, plan, t, destKey, crashKind, traffic, labels, drone, amb, wrap)
+                if (!drone) drawCab(t, plan, plan.distAt(t), labels, amb)
             }
             if (crash && hit > -1.4f) {
                 // red at the edges while braking and after, and a white flash on impact

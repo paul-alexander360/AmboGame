@@ -4,6 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import kotlin.math.min
@@ -93,6 +95,19 @@ internal fun g(c: Color): Color = if (isLight(c)) c else gradeWith(c, look.mul, 
 
 // A colour inside the cab at night (lighter than the street)
 internal fun gc(c: Color): Color = if (isLight(c)) c else gradeWith(c, look.cabMul, look.cabSat, look.cabLift)
+
+// The same change as g, for whole pictures. keep is how much of the real color stays, 0 to 1.
+internal fun gradeFilter(keep: Float): ColorFilter {
+    val l = floatArrayOf(0.3f, 0.59f, 0.11f)
+    val m = FloatArray(20)
+    for (i in 0..2) {
+        for (j in 0..2) m[i * 5 + j] =
+            (1f - keep) * look.mul[i] * ((1f - look.sat) * l[j] + (if (i == j) look.sat else 0f)) + (if (i == j) keep else 0f)
+        m[i * 5 + 4] = (1f - keep) * look.lift[i]
+    }
+    m[18] = 1f
+    return ColorFilter.colorMatrix(ColorMatrix(m))
+}
 
 // A soft light that adds to what is under it
 internal fun DrawScope.glow(x: Float, y: Float, r: Float, col: Color, a: Float) {
