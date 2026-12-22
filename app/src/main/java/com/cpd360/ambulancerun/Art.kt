@@ -2,6 +2,7 @@ package com.cpd360.ambulancerun
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -10,6 +11,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 
 // Shared colors for people and the ambulance
 val ArtInk = Color(0xFF2B313A)
@@ -41,11 +44,10 @@ private fun DrawScope.ring(c: Color, cx: Float, cy: Float, r: Float) {
     drawCircle(Color(0xFF111111), r, Offset(cx, cy), style = Stroke(OUT))
 }
 
-// Side view of the red Type 1 ambulance, drawn in a 1780 x 880 box.
+// Side view of our Type 1 ambulance with its paint, design and emblem, drawn in a 1780 x 880 box.
 // Scale it to fit before calling.
-fun DrawScope.ambulanceSide(colorIndex: Int, lightsOn: Boolean = false) {
-    val body = AmbColors[colorIndex.coerceIn(0, AmbColors.size - 1)]
-    val cross = if (colorIndex == 1) Color(0xFFE81010) else Color.White
+fun DrawScope.ambulanceSide(l: AmbLook, lightsOn: Boolean = false) {
+    val body = l.paint
     val grey = Color(0xFFD0D0D0)
     val cab = Path()
     cab.moveTo(1175f, 232f)
@@ -56,8 +58,17 @@ fun DrawScope.ambulanceSide(colorIndex: Int, lightsOn: Boolean = false) {
     cab.cubicTo(1752f, 490f, 1758f, 540f, 1755f, 620f)
     cab.lineTo(1170f, 725f)
     cab.close()
-    shape(body, cab)
-    rr(body, 42f, 58f, 1135f, 667f, 30f)
+    val box = Path()
+    box.addRoundRect(RoundRect(42f, 58f, 1177f, 725f, CornerRadius(30f, 30f)))
+    shape(body, cab, false)
+    shape(body, box, false)
+    // The design goes over the paint and stops at the edges of the cab and the box
+    val skin = Path()
+    skin.addPath(cab)
+    skin.addPath(box)
+    clipPath(skin) { l.design.side(this, l.second) }
+    drawPath(cab, Color(0xFF111111), style = Stroke(OUT, join = StrokeJoin.Round))
+    drawPath(box, Color(0xFF111111), style = Stroke(OUT, join = StrokeJoin.Round))
     val win = Path()
     win.moveTo(1215f, 270f)
     win.lineTo(1330f, 272f)
@@ -95,22 +106,7 @@ fun DrawScope.ambulanceSide(colorIndex: Int, lightsOn: Boolean = false) {
     if (lightsOn) {
         for (x in floatArrayOf(134f, 1082f)) drawCircle(Color(0x66FF1744), 120f, Offset(x, 134f))
     }
-    val c = Path()
-    c.moveTo(525f, 205f)
-    c.lineTo(640f, 205f)
-    c.lineTo(640f, 308f)
-    c.lineTo(750f, 308f)
-    c.lineTo(750f, 412f)
-    c.lineTo(640f, 412f)
-    c.lineTo(640f, 512f)
-    c.lineTo(525f, 512f)
-    c.lineTo(525f, 412f)
-    c.lineTo(415f, 412f)
-    c.lineTo(415f, 308f)
-    c.lineTo(525f, 308f)
-    c.close()
-    drawPath(c, cross)
-    if (colorIndex == 1) drawPath(c, Color(0xFF111111), style = Stroke(10f, join = StrokeJoin.Round))
+    translate(582f, 358f) { emblem(l.emblem, l.tag) }
     for (wx in floatArrayOf(380f, 1520f)) {
         ring(Color(0xFF3B3838), wx, 735f, 140f)
         ring(grey, wx, 735f, 70f)

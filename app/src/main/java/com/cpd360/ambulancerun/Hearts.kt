@@ -218,7 +218,7 @@ fun HeartsShopScreen(player: PlayerData, onBack: () -> Unit, onAmbulance: () -> 
                     }
                 }
             }
-            ShopRow("🎨", "Special paints", "Hearts-only colors in Ambulance") {
+            ShopRow("🎨", "Ambulance designs", "Holiday, camo and more, plus special paints") {
                 ShopBtn("Open", ShopTile, true) { onAmbulance() }
             }
         }

@@ -155,12 +155,13 @@ fun HomeScreen(version: String, player: PlayerData) {
             return
         }
         2 -> {
-            AmbulanceScreen(player) {
+            // Buying the last Compartment step here can finish the next level's list
+            fun leave(to: Int) {
                 rs.applyPlayer()
-                // Buying the last Compartment step here can finish the next level's list
                 rs.moveUpIfIdle()
-                screen = 0
+                screen = to
             }
+            AmbulanceScreen(player, { leave(8) }) { leave(0) }
             return
         }
         3 -> {
@@ -193,6 +194,7 @@ fun HomeScreen(version: String, player: PlayerData) {
                     if (!player.seen("worse")) DrTip("worse", rs.level) { player.markSeen("worse") }
                     else BackCare(rs, true, onDone = close)
                 },
+                amb = ambLook(player),
                 drone = player.droneView,
                 onView = {
                     player.droneView = it
@@ -618,9 +620,9 @@ private fun Drawer(player: PlayerData, rs: RouteState, version: String, onClose:
             p.close()
             drawPath(p, HeartRed)
         }) { onPick(7) }
-        DrawerItem("Ambulance", "Paint and upgrades", {
+        DrawerItem("Ambulance", "Designs, paint and upgrades", {
             val sc = size.width / 1780f
-            translate(0f, size.height / 2f - 440f * sc) { scale(sc, Offset.Zero) { ambulanceSide(player.ambColor) } }
+            translate(0f, size.height / 2f - 440f * sc) { scale(sc, Offset.Zero) { ambulanceSide(ambLook(player)) } }
         }) { onPick(0) }
         val me = playerLook(player)
         DrawerItem("Character", "Look and skills", {
